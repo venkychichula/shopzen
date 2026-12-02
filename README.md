@@ -12,12 +12,19 @@ ShopZen is an AI-assisted shopping discovery app built with **FastAPI, Python, a
 - Daily price observations collected only from verified retailer prices
 - Login, wishlist, conversation history, image search and group shopping features
 
+## Account and security basics
+
+- New accounts require a password of at least 8 characters (maximum 256).
+- Login does not create accounts automatically; use the Sign Up tab to register.
+- Configure a stable, random `SHOPZEN_APP_SECRET` in Render so signed sessions remain valid across restarts.
+- Retailer price lookups are rate-limited per signed-in user to protect the service and upstream retailers.
+
 ## Price-trust rules
 
 ShopZen deliberately separates three outcomes:
 
-1. **Price verified** — a matching retailer product page exposed a price that ShopZen could read.
-2. **Product found, price unavailable** — a matching product page was found, but no reliable price was exposed.
+1. **Price verified** — a retailer-owned product URL, a sufficiently strong exact-title/variant match, and a positive numeric INR price were all validated.
+2. **Product found, price unavailable** — an exact matching product page was found, but no reliable price was exposed.
 3. **Search link only** — ShopZen could not verify a matching product page.
 
 Search-result prices are never borrowed from neighbouring products. AI-generated estimates and static catalogue values are not presented as current prices. Price history contains observed retailer prices only; predictions are not fabricated.
