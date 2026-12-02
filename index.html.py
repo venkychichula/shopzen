@@ -56,7 +56,7 @@ def save_store():
     except Exception: pass
 load_store()
 
-APP_SECRET = "shopzen-ai-secret-2026"
+APP_SECRET = os.getenv("SHOPZEN_APP_SECRET", "").strip() or GROQ_API_KEY or uuid.uuid4().hex
 def make_token(uid):
     exp = int(time.time()) + SESSION_TTL
     payload = uid + "." + str(exp)
@@ -403,23 +403,31 @@ def _fetch_product_metadata(url):
                 typ = node.get("@type", [])
                 types = [str(x).lower() for x in (typ if isinstance(typ, list) else [typ])]
                 if any("product" in x for x in types) or ("offers" in node and "name" in node):
-                    if node.get("name") and not title_box[0]:
-                        title_box[0] = str(node["name"])
-                    img = node.get("image")
-                    if img and not image_box[0]:
-                        image_box[0] = str(img[0] if isinstance(img, list) else img)
-                    b = node.get("brand")
-                    if b and not brand_box[0]:
-                        brand_box[0] = str(b.get("name") if isinstance(b, dict) else b)
-                    size = node.get("size")
-                    if size:
-                        sizes.extend(size if isinstance(size, list) else [str(size)])
-                    offers = node.get("offers") or []
-                    for offer in (offers if isinstance(offers, list) else [offers]):
-                        if isinstance(offer, dict):
-                            value = offer.get("price") or offer.get("lowPrice")
-                            if value is not None:
-                                candidates.append((str(value), str(offer.get("priceCurrency") or "")))
+                    node_title = str(node.get("name") or "").strip()
+                    if node_title and not title_box[0]:
+                        title_box[0] = node_title
+                    # Product pages often embed recommendations alongside the main
+                    # product. Only accept structured offers tied to the page title.
+                    same_product = bool(
+                        node_title and title_box[0]
+                        and _retailer_match_confidence(title_box[0], node_title) >= 0.65
+                    )
+                    if same_product:
+                        img = node.get("image")
+                        if img and not image_box[0]:
+                            image_box[0] = str(img[0] if isinstance(img, list) else img)
+                        b = node.get("brand")
+                        if b and not brand_box[0]:
+                            brand_box[0] = str(b.get("name") if isinstance(b, dict) else b)
+                        size = node.get("size")
+                        if size:
+                            sizes.extend(size if isinstance(size, list) else [str(size)])
+                        offers = node.get("offers") or []
+                        for offer in (offers if isinstance(offers, list) else [offers]):
+                            if isinstance(offer, dict):
+                                value = offer.get("price") or offer.get("lowPrice")
+                                if value is not None:
+                                    candidates.append((str(value), str(offer.get("priceCurrency") or "")))
                 for child in node.values():
                     if isinstance(child, (dict, list)):
                         walk(child)
@@ -458,24 +466,26 @@ def _fetch_product_metadata(url):
             if product_title:
                 if not title_box[0]:
                     title_box[0] = product_title
-                for key, raw_value in node.items():
-                    if str(key).lower() not in price_keys or raw_value is None:
-                        continue
-                    currency = (
-                        node.get("priceCurrency") or node.get("currency")
-                        or node.get("currencyCode") or node.get("price_currency") or ""
-                    )
-                    if isinstance(raw_value, dict):
+                same_product = _retailer_match_confidence(title_box[0], product_title) >= 0.65
+                if same_product:
+                    for key, raw_value in node.items():
+                        if str(key).lower() not in price_keys or raw_value is None:
+                            continue
                         currency = (
-                            raw_value.get("currency") or raw_value.get("currencyCode")
-                            or raw_value.get("priceCurrency") or currency
+                            node.get("priceCurrency") or node.get("currency")
+                            or node.get("currencyCode") or node.get("price_currency") or ""
                         )
-                        raw_value = (
-                            raw_value.get("amount") or raw_value.get("value")
-                            or raw_value.get("price")
-                        )
-                    if raw_value is not None:
-                        candidates.append((str(raw_value), str(currency)))
+                        if isinstance(raw_value, dict):
+                            currency = (
+                                raw_value.get("currency") or raw_value.get("currencyCode")
+                                or raw_value.get("priceCurrency") or currency
+                            )
+                            raw_value = (
+                                raw_value.get("amount") or raw_value.get("value")
+                                or raw_value.get("price")
+                            )
+                        if raw_value is not None:
+                            candidates.append((str(raw_value), str(currency)))
 
             for child in node.values():
                 if isinstance(child, (dict, list)):
