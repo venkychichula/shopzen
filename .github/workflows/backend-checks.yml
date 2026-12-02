@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   test:
@@ -30,7 +31,34 @@ jobs:
           Path("/tmp/shopzen-frontend.js").write_text(match.group(1), encoding="utf-8")
           PY
           node --check /tmp/shopzen-frontend.js
-      - name: Run regression tests
+      - name: Run regression and API smoke tests
         env:
           GROQ_API_KEY: test-key
+          SHOPZEN_APP_SECRET: ci-smoke-test-secret
+          SHOPZEN_STORE_FILE: /tmp/shopzen-ci-store.json
         run: python -m unittest discover -s tests -v
+      - name: Smoke-test live ASGI server
+        env:
+          GROQ_API_KEY: test-key
+          SHOPZEN_APP_SECRET: ci-smoke-test-secret
+          SHOPZEN_STORE_FILE: /tmp/shopzen-ci-server-store.json
+        run: |
+          python - <<'PY' &
+          import importlib.util
+          import uvicorn
+          spec = importlib.util.spec_from_file_location("shopzen_ci_server", "index.html.py")
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          uvicorn.run(module.app, host="127.0.0.1", port=8765, log_level="error")
+          PY
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8765/health >/tmp/shopzen-health.json; then
+              break
+            fi
+            sleep 1
+          done
+          cat /tmp/shopzen-health.json
+          grep -q '"ok":true' /tmp/shopzen-health.json
+          curl -fsS http://127.0.0.1:8765/ | grep -q 'ShopZen AI'
