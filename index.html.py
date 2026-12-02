@@ -32,22 +32,25 @@ SESSION_TTL = 60 * 60 * 24 * 7
 CHAT_COUNT = 0
 CACHE = OrderedDict(); CACHE_MAX = 100
 LIVE_CACHE = {}
+PRICE_OBSERVATIONS = {}
 
 def load_store():
-    global USERS, FEEDBACK, SEARCH_HISTORY, CONVERSATIONS, ROOMS, WISHLISTS
+    global USERS, FEEDBACK, SEARCH_HISTORY, CONVERSATIONS, ROOMS, WISHLISTS, PRICE_OBSERVATIONS
     try:
         if os.path.exists(STORE_FILE):
             with open(STORE_FILE, encoding="utf-8") as f: d = json.load(f)
             USERS = d.get("users", {}); FEEDBACK = d.get("feedback", [])
             SEARCH_HISTORY = d.get("search_history", {}); CONVERSATIONS = d.get("conversations", {})
             ROOMS = d.get("rooms", {}); WISHLISTS = d.get("wishlists", {})
+            PRICE_OBSERVATIONS = d.get("price_observations", {})
     except Exception: pass
 
 def save_store():
     try:
         with open(STORE_FILE, "w", encoding="utf-8") as f:
             json.dump({"users": USERS, "feedback": FEEDBACK, "search_history": SEARCH_HISTORY,
-                       "conversations": CONVERSATIONS, "rooms": ROOMS, "wishlists": WISHLISTS}, f)
+                       "conversations": CONVERSATIONS, "rooms": ROOMS, "wishlists": WISHLISTS,
+                       "price_observations": PRICE_OBSERVATIONS}, f)
     except Exception: pass
 load_store()
 
@@ -761,6 +764,39 @@ def _live_store(store, name):
                          price=None, live=False, match_type="search", confidence=0.0)
 
 
+def record_price_observations(name, results):
+    """Persist one daily observation per retailer, but only for verified live prices."""
+    key = _normalize_product_text(name)
+    if not key:
+        return
+    checked = datetime.now().astimezone()
+    day = checked.date().isoformat()
+    for result in results or []:
+        if result.get("status") != "price_verified" or result.get("price") is None:
+            continue
+        store = str(result.get("store") or "")
+        if not store:
+            continue
+        entries = PRICE_OBSERVATIONS.setdefault(key, {}).setdefault(store, [])
+        observation = {
+            "date": day,
+            "checked_at": checked.isoformat(timespec="seconds"),
+            "price": result["price"],
+            "url": result.get("url", ""),
+            "product_title": result.get("product_title", "")
+        }
+        if entries and entries[-1].get("date") == day:
+            entries[-1] = observation
+        else:
+            entries.append(observation)
+        if len(entries) > 180:
+            del entries[:-180]
+    if len(PRICE_OBSERVATIONS) > 500:
+        oldest_key = next(iter(PRICE_OBSERVATIONS))
+        if oldest_key != key:
+            PRICE_OBSERVATIONS.pop(oldest_key, None)
+
+
 def fetch_live_prices(name):
     # Fashion gets retailer-specific listing discovery, never electronics scrapers.
     if extract_category(name) == "clothing":
@@ -802,6 +838,9 @@ def fetch_live_prices(name):
             print("FASHION PRICE LOOKUP ERROR:", str(exc)[:160])
         order = {store: i for i, store in enumerate(stores)}
         results.sort(key=lambda x: order.get(x["store"], 99))
+        record_price_observations(name, results)
+        if any(x.get("status") == "price_verified" for x in results):
+            save_store()
         LIVE_CACHE[key] = {"ts": time.time(), "results": results}
         return results
 
@@ -868,6 +907,9 @@ def fetch_live_prices(name):
         order.get(x["store"], 99)
     )
 
+    record_price_observations(name, results)
+    if any(x.get("status") == "price_verified" for x in results):
+        save_store()
     LIVE_CACHE[key] = {
         "ts": now,
         "results": results
@@ -1288,6 +1330,35 @@ async def visual_search(request: Request, authorization: str = Header(default=""
 def liveprices(name: str = "", authorization: str = Header(default="")):
     require_user(authorization)
     return {"results": fetch_live_prices(name or "")}
+
+@app.get("/pricehistory")
+def pricehistory(name: str = "", authorization: str = Header(default="")):
+    require_user(authorization)
+    key = _normalize_product_text(name)
+    by_store = PRICE_OBSERVATIONS.get(key, {})
+    by_day = {}
+    for store, observations in by_store.items():
+        for item in observations:
+            day, price = item.get("date"), item.get("price")
+            if not day or price is None:
+                continue
+            current = by_day.get(day)
+            if current is None or price < current["price"]:
+                by_day[day] = {
+                    "date": day, "price": price, "store": store,
+                    "checked_at": item.get("checked_at", ""),
+                    "url": item.get("url", "")
+                }
+    points = [by_day[d] for d in sorted(by_day)]
+    values = [x["price"] for x in points]
+    return {
+        "product": name, "observations": points, "history": values,
+        "labels": [x["date"] for x in points],
+        "lowest": min(values) if values else None,
+        "highest": max(values) if values else None,
+        "count": len(points), "stores_observed": len(by_store)
+    }
+
 
 @app.get("/analytics")
 def analytics():
@@ -1723,7 +1794,7 @@ button.send:disabled{opacity:.5;cursor:not-allowed}
 <div id="m-links" class="shop-links"></div>
 <div id="m-stores"></div>
 <div class="chart-box">
-<div class="chart-head"><h3>📈 Price History & AI Prediction</h3><span id="m-verdict" class="verdict"></span></div>
+<div class="chart-head"><h3>📈 Observed Retailer Price History</h3><span id="m-verdict" class="verdict"></span></div>
 <div id="m-chart"></div>
 <p id="m-advice" class="advice"></p>
 <p id="m-range" class="range"></p>
@@ -1892,7 +1963,7 @@ function copyRoom(){if(!ROOM.code)return toast('Create or join a room first');na
 function shareToGroup(){var p=window._modalProduct;if(!p)return;if(!ROOM.joined){toast('Open 👥 Group Chat & join a room first');openGroup();return}apiFetch('/room/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:ROOM.code,user:UID,text:'🛍️ '+p.name+' ≈ '+inr(p.price)+' (★'+p.rating+') — '+(p.ai_reason||'')})}).then(function(){toast('Shared to group 👥')})}
 
 function fetchLive(idx){
-  var p=PSTORE[idx];if(!p)return;
+  var p=PSTORE[idx];if(!p)return Promise.resolve();
   apiFetch('/liveprices?name='+encodeURIComponent(p.name)).then(function(r){return r.json()}).then(function(d){
     var live=arr(d.results);
     p.live_prices=live;
@@ -1926,6 +1997,18 @@ function fetchLive(idx){
       document.getElementById('m-stores').innerHTML=renderStorePrices(p);
       document.getElementById('m-links').innerHTML=bestDealBar(p);
     }
+    apiFetch('/pricehistory?name='+encodeURIComponent(p.name)).then(function(r){return r.json()}).then(function(history){
+      p.price_data=history||{};
+      if(MODAL_IDX===idx){
+        document.getElementById('m-chart').innerHTML=renderChart(p.price_data);
+        document.getElementById('m-verdict').textContent=(numSafe(p.price_data.count)>=2?'OBSERVED PRICES':'NOT ENOUGH DATA');
+        document.getElementById('m-advice').textContent='These are actual retailer prices ShopZen recorded. No future price prediction is shown.';
+        var points=arr(p.price_data.history);
+        document.getElementById('m-range').textContent=points.length
+          ?'Observed range: '+inr(p.price_data.lowest)+' – '+inr(p.price_data.highest)+' • '+points.length+' recorded date(s)'
+          :'No verified historical observations yet.';
+      }
+    }).catch(function(){});
   }).catch(function(){});
 }
 var LIVE_BUSY=false;
@@ -1981,27 +2064,25 @@ function trendBadge(t){
   return '<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--card-2);color:var(--dim)">● stable</span>';
 }
 function renderChart(pd){
-  if(!pd||!arr(pd.history).length)return '<p class="range">No verified price history yet. ShopZen needs timestamped retailer observations before it can show a price trend.</p>';
-  var W=600,H=210,PAD=34,all=arr(pd.history).concat(arr(pd.forecast));
+  var history=arr(pd&&pd.history),labels=arr(pd&&pd.labels);
+  if(!history.length)return '<p class="range">No verified retailer observations have been recorded for this product yet.</p>';
+  if(history.length===1)return '<p class="range">One verified price observation recorded ('+esc(labels[0]||'first check')+'). Search again on another date to establish a real trend.</p>';
+  var W=600,H=210,PAD=34,all=history;
   var min=Math.min.apply(null,all)*0.98,max=Math.max.apply(null,all)*1.02;
   if(max<=min)max=min+1;
   var n=all.length;
   var x=function(i){return PAD+i*(W-2*PAD)/(n-1)};
   var y=function(v){return H-PAD-(v-min)*(H-2*PAD)/(max-min)};
-  var histPts=arr(pd.history).map(function(v,i){return x(i)+','+y(v)}).join(' ');
-  var fcPts=[x(pd.history.length-1)+','+y(pd.history[pd.history.length-1])].concat(arr(pd.forecast).map(function(v,i){return x(pd.history.length+i)+','+y(v)})).join(' ');
+  var histPts=history.map(function(v,i){return x(i)+','+y(v)}).join(' ');
   return '<svg viewBox="0 0 '+W+' '+H+'" class="chart">'+
     '<line x1="'+PAD+'" y1="'+y(max)+'" x2="'+(W-PAD)+'" y2="'+y(max)+'" stroke="var(--border-2)" stroke-width="1"/>'+
     '<line x1="'+PAD+'" y1="'+y(min)+'" x2="'+(W-PAD)+'" y2="'+y(min)+'" stroke="var(--border-2)" stroke-width="1"/>'+
-    '<line x1="'+x(pd.history.length-1)+'" y1="'+(PAD*0.6)+'" x2="'+x(pd.history.length-1)+'" y2="'+(H-PAD)+'" stroke="var(--border-2)" stroke-width="1" stroke-dasharray="4 4"/>'+
     '<polyline points="'+histPts+'" class="line-hist"/>'+
-    '<polyline points="'+fcPts+'" class="line-fc"/>'+
-    '<circle cx="'+x(pd.history.length-1)+'" cy="'+y(pd.history[pd.history.length-1])+'" r="4.5" class="dot-now"/>'+
-    '<text x="'+PAD+'" y="'+(H-10)+'" class="tick">'+(arr(pd.labels)[0]||'Start')+'</text>'+
-    '<text x="'+x(pd.history.length-1)+'" y="'+(H-10)+'" text-anchor="middle" class="tick">Today</text>'+
-    '<text x="'+(W-PAD)+'" y="'+(H-10)+'" text-anchor="end" class="tick">+4 weeks</text>'+
+    '<circle cx="'+x(n-1)+'" cy="'+y(history[n-1])+'" r="4.5" class="dot-now"/>'+
+    '<text x="'+PAD+'" y="'+(H-10)+'" class="tick">'+esc(labels[0]||'First check')+'</text>'+
+    '<text x="'+(W-PAD)+'" y="'+(H-10)+'" text-anchor="end" class="tick">'+esc(labels[n-1]||'Latest check')+'</text>'+
     '<text x="'+(W-PAD)+'" y="'+(y(max)-6)+'" text-anchor="end" class="tick">'+inr(max)+'</text>'+
-    '<text x="'+(W-PAD)+'" y="'+(y(min)+14)+'" text-anchor="end" class="tick">'+inr(min)+'</text></svg>';
+    '<text x="'+(W-PAD)+'" y="'+(y(min)+14)+'" class="tick">'+inr(min)+'</text></svg>';
 }
 function openModal(idx){
   var p=PSTORE[idx]||{};window._modalProduct=p;MODAL_IDX=idx;
