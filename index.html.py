@@ -465,6 +465,8 @@ def _fetch_product_metadata(url):
                 ""
             )
             if product_title:
+                if not title_box[0]:
+                    title_box[0] = product_title
                 for key, raw_value in node.items():
                     if str(key).lower() not in price_keys or raw_value is None:
                         continue
@@ -489,7 +491,7 @@ def _fetch_product_metadata(url):
                     walk_embedded(child)
 
         for attrs, block in re.findall(
-            r"""<script\\b([^>]*)>(.*?)</script>""", page, re.I | re.S
+            r"""<script\b([^>]*)>(.*?)</script>""", page, re.I | re.S
         ):
             if len(block) > 2_000_000:
                 continue
