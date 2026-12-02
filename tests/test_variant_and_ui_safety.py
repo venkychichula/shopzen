@@ -30,10 +30,27 @@ class ExactVariantMatchingTests(unittest.TestCase):
             0.0,
         )
 
-    def test_decision_winner_rating_is_never_trusted(self):
-        data = {"intent": "decide", "summary": "Pick", "winner": {"name": "Phone", "rating": 4.8}}
+    def test_decision_winner_price_rating_and_image_are_not_ai_evidence(self):
+        data = {"intent": "decide", "summary": "Pick", "winner": {
+            "name": "Phone", "rating": 4.8, "price": 42999,
+            "image_url": "https://example.com/fake.jpg", "price_range": [40000, 45000]
+        }}
         normalized = shopzen.normalize_llm_data(data)
         self.assertIsNone(normalized["winner"]["rating"])
+        self.assertIsNone(normalized["winner"]["price"])
+        self.assertEqual(normalized["winner"]["image_url"], "")
+        self.assertNotIn("price_range", normalized["winner"])
+
+    def test_search_product_does_not_keep_ai_generated_image(self):
+        data = {"intent": "search", "summary": "Results", "products": [{
+            "name": "Samsung Galaxy A55 5G", "image_url": "https://example.com/fake.jpg",
+            "price": 42999, "rating": 4.7
+        }]}
+        normalized = shopzen.normalize_llm_data(data, cat="phone", query="Samsung Galaxy A55 5G")
+        product = normalized["products"][0]
+        self.assertEqual(product["image_url"], "")
+        self.assertIsNone(product["price"])
+        self.assertIsNone(product["rating"])
 
 
 class ProductModalSafetyTests(unittest.TestCase):
