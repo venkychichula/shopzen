@@ -215,6 +215,20 @@ class ProductRelevanceTests(unittest.TestCase):
         self.assertEqual(details["title"], "OnePlus Nord CE 4")
         self.assertEqual(details["price"], 19999)
 
+    def test_recommended_product_price_is_not_borrowed_from_main_product(self):
+        from unittest.mock import patch
+        page = """<html><head>
+        <meta property="og:title" content="Example Phone">
+        <script type="application/ld+json">
+        [
+          {"@type":"Product","name":"Example Phone","offers":{"@type":"Offer","price":"19999","priceCurrency":"INR"}},
+          {"@type":"Product","name":"Suggested Tablet","offers":{"@type":"Offer","price":"9999","priceCurrency":"INR"}}
+        ]
+        </script></head></html>"""
+        with patch.object(shopzen, "_http_get", return_value=page):
+            details = shopzen._fetch_product_metadata("https://www.croma.com/example-phone")
+        self.assertEqual(details["price"], 19999)
+
     def test_embedded_foreign_currency_price_is_rejected(self):
         from unittest.mock import patch
         page = """<script type="application/json">
