@@ -1090,8 +1090,9 @@ def extract_garment_type(text):
         ("cargo", ["cargo", "cargo pant", "cargo pants", "cargo trouser", "cargo trousers"]),
         ("jeans", ["jean", "jeans", "denim pant", "denim jeans"]),
         ("trousers", ["trouser", "trousers", "formal pant", "formal pants", "chino", "chinos"]),
-        ("shirt", ["shirt", "shirts", "formal shirt", "casual shirt"]),
+        # Check compound T-shirt names before the broader "shirt" term.
         ("tshirt", ["tshirt", "t shirt", "tee", "tees"]),
+        ("shirt", ["shirt", "shirts", "formal shirt", "casual shirt"]),
         ("hoodie", ["hoodie", "hoodies", "sweatshirt", "sweatshirts"]),
         ("jacket", ["jacket", "jackets", "coat", "coats"]),
         ("dress", ["dress", "dresses", "gown", "gowns"]),
