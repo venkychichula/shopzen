@@ -206,13 +206,13 @@ def _retailer_match_confidence(query, candidate):
     if any(term in c for term in accessory_terms) and not any(term in q for term in accessory_terms):
         return 0.0
 
-    q_models = {t for t in qt if re.search(r"\\d", t)}
-    c_models = {t for t in ct if re.search(r"\\d", t)}
+    q_models = {t for t in qt if re.search(r"\d", t)}
+    c_models = {t for t in ct if re.search(r"\d", t)}
     if q_models and not q_models.issubset(c_models):
         return 0.0
 
-    q_storage = set(re.findall(r"\\b(\\d{2,4})\\s?(gb|tb)\\b", q))
-    c_storage = set(re.findall(r"\\b(\\d{2,4})\\s?(gb|tb)\\b", c))
+    q_storage = set(re.findall(r"\b(\d{2,4})\s?(gb|tb)\b", q))
+    c_storage = set(re.findall(r"\b(\d{2,4})\s?(gb|tb)\b", c))
     if q_storage and c_storage and q_storage.isdisjoint(c_storage):
         return 0.0
 
