@@ -107,6 +107,25 @@ class ProductRelevanceTests(unittest.TestCase):
             details = shopzen._fetch_product_metadata("https://www.reliancedigital.in/example")
         self.assertEqual(details["price"], 18999)
 
+    def test_embedded_retailer_product_json_price_is_extracted(self):
+        from unittest.mock import patch
+        page = """<script id="__NEXT_DATA__" type="application/json">
+        {"props":{"pageProps":{"product":{"name":"OnePlus Nord CE 4","sellingPrice":"19999","currency":"INR"}}}}
+        </script>"""
+        with patch.object(shopzen, "_http_get", return_value=page):
+            details = shopzen._fetch_product_metadata("https://www.croma.com/oneplus-nord-ce-4")
+        self.assertEqual(details["title"], "OnePlus Nord CE 4")
+        self.assertEqual(details["price"], 19999)
+
+    def test_embedded_foreign_currency_price_is_rejected(self):
+        from unittest.mock import patch
+        page = """<script type="application/json">
+        {"product":{"name":"Example Product","salePrice":"199","currency":"USD"}}
+        </script>"""
+        with patch.object(shopzen, "_http_get", return_value=page):
+            details = shopzen._fetch_product_metadata("https://www.croma.com/example")
+        self.assertIsNone(details["price"])
+
     def test_foreign_currency_price_is_not_reported_as_inr(self):
         from unittest.mock import patch
         page = """<script type="application/ld+json">
