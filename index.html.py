@@ -1536,6 +1536,12 @@ async def chat(req: ChatReq, request: Request, authorization: str = Header(defau
     effective = None
 
     st = CLARIFY_STATE.get(uid)
+    # A new product category must cancel an unfinished clarification flow.
+    if st and current_cat and current_cat != st.get("cat") and not is_fragment(msg_text):
+        CLARIFY_STATE.pop(uid, None)
+        HISTORY[uid] = []
+        ASKED[uid] = False
+        st = None
     if st:
         cur = st["qs"][st["step"]]
         ans = msg_text
@@ -1621,10 +1627,12 @@ async def chat(req: ChatReq, request: Request, authorization: str = Header(defau
         save_store(); return data
     except Exception as e:
         import traceback
-        error_msg = str(e)[:200]
-        print(f"AI ERROR: {error_msg}")
+        print("AI REQUEST FAILED:", str(e)[:200])
         traceback.print_exc()
-        return {"intent": "chat", "summary": f"⚠️ AI issue: {error_msg}"}
+        return {
+            "intent": "chat",
+            "summary": "⚠️ I couldn't complete that request right now. Please try again in a moment."
+        }
 
 HTML_PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
