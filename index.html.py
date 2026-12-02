@@ -428,8 +428,13 @@ def _fetch_product_metadata(url):
         title = meta_value(r'<meta[^>]+(?:property|name)=["\'](?:og:title|twitter:title)["\'][^>]+content=["\']([^"\']+)')
         image_url = meta_value(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)')
         brand = meta_value(r'<meta[^>]+(?:property|name)=["\'](?:product:brand|brand)["\'][^>]+content=["\']([^"\']+)')
-        price_text = meta_value(r'<meta[^>]+(?:property|itemprop)=["\'](?:product:price:amount|price)["\'][^>]+content=["\']([^"\']+)')
-        currency = meta_value(r'<meta[^>]+(?:property|itemprop)=["\'](?:product:price:currency|priceCurrency)["\'][^>]+content=["\']([^"\']+)')
+        price_text = meta_value(r'<meta[^>]+(?:property|itemprop)=["\'](?:product:price:amount|og:price:amount|price)["\'][^>]+content=["\']([^"\']+)')
+        currency = meta_value(r'<meta[^>]+(?:property|itemprop)=["\'](?:product:price:currency|og:price:currency|priceCurrency)["\'][^>]+content=["\']([^"\']+)')
+        # Some commerce pages place content before the property/itemprop attribute.
+        if not price_text:
+            price_text = meta_value(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|itemprop)=["\'](?:product:price:amount|og:price:amount|price)["\']')
+        if not currency:
+            currency = meta_value(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|itemprop)=["\'](?:product:price:currency|og:price:currency|priceCurrency)["\']')
         sizes = []
         # Retailers often publish product facts in JSON-LD; use it only when currency is explicit.
         for block in re.findall(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', page, re.I | re.S):
