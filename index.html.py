@@ -6,7 +6,7 @@
 from fastapi import FastAPI, Response, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-import os, json, random, hashlib, hmac, uuid, time, re, socket
+import os, json, random, hashlib, hmac, uuid, time, re, socket, tempfile
 import urllib.parse, urllib.request, concurrent.futures, html
 from datetime import datetime, timedelta
 from collections import OrderedDict
@@ -48,12 +48,27 @@ def load_store():
     except Exception: pass
 
 def save_store():
+    """Write the JSON store atomically so an interrupted write cannot corrupt user data."""
+    temp_path = None
     try:
-        with open(STORE_FILE, "w", encoding="utf-8") as f:
-            json.dump({"users": USERS, "feedback": FEEDBACK, "search_history": SEARCH_HISTORY,
-                       "conversations": CONVERSATIONS, "rooms": ROOMS, "wishlists": WISHLISTS,
-                       "price_observations": PRICE_OBSERVATIONS}, f)
-    except Exception: pass
+        target = os.path.abspath(STORE_FILE)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        payload = {"users": USERS, "feedback": FEEDBACK, "search_history": SEARCH_HISTORY,
+                   "conversations": CONVERSATIONS, "rooms": ROOMS, "wishlists": WISHLISTS,
+                   "price_observations": PRICE_OBSERVATIONS}
+        fd, temp_path = tempfile.mkstemp(prefix=".shopzen-", suffix=".tmp", dir=os.path.dirname(target))
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp_path, target)
+    except Exception as exc:
+        print("STORE SAVE ERROR:", str(exc)[:160])
+        if temp_path:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
 load_store()
 
 APP_SECRET = os.getenv("SHOPZEN_APP_SECRET", "").strip() or GROQ_API_KEY or uuid.uuid4().hex
@@ -150,7 +165,7 @@ def _normalize_product_text(text):
 def _product_tokens(text):
     normalized = _normalize_product_text(text)
     # Treat "8 GB" and "8GB" as the same variant token.
-    normalized = re.sub(r"\\b(\\d+)\\s+(gb|tb)\\b", r"\\1\\2", normalized)
+    normalized = re.sub(r"\b(\d+)\s+(gb|tb)\b", r"\1\2", normalized)
 
     # Ignore very generic shopping words
     stop_words = {
@@ -638,7 +653,9 @@ def _discover_fashion_listing(store, query):
             details = _fetch_product_metadata(target)
             actual_title = details.get("title") or title
             matched_page, page_score = _fashion_candidate_matches(query, actual_title)
-            if not matched_page:
+            # A loose fashion keyword overlap is useful for discovery, but not
+            # sufficient to label a listing exact or publish its price.
+            if not matched_page or page_score < 0.65:
                 continue
             details["title"] = actual_title
             details["url"] = target
@@ -677,6 +694,18 @@ def _store_result(
         "search"
     }:
         match_type = "search"
+
+    # A price is publishable only when the URL belongs to this retailer and
+    # the exact product title passed the conservative match threshold.
+    trusted_exact = (
+        match_type == "exact" and confidence >= 0.65 and bool(product_title)
+        and _is_allowed_retailer_url(store, url)
+    )
+    if not trusted_exact:
+        live = False
+        price = None
+        if match_type == "exact":
+            match_type = "likely" if _is_allowed_retailer_url(store, url) else "search"
 
     if live and price is not None:
         price_status = "live"
@@ -1147,9 +1176,16 @@ def analyse_product_image(image_data, mime_type):
     return result
 
 def rate_limit(key, limit=20, window=60):
-    now = time.time(); bucket = RATE_BUCKETS.setdefault(key, [])
+    now = time.time()
+    # Bound in-memory limiter growth on long-lived public deployments.
+    if len(RATE_BUCKETS) > 10000:
+        for old_key, timestamps in list(RATE_BUCKETS.items()):
+            if not timestamps or now - timestamps[-1] >= 600:
+                RATE_BUCKETS.pop(old_key, None)
+    bucket = RATE_BUCKETS.setdefault(key, [])
     RATE_BUCKETS[key] = [t for t in bucket if now - t < window]
-    if len(RATE_BUCKETS[key]) >= limit: raise HTTPException(status_code=429, detail="Too many requests.")
+    if len(RATE_BUCKETS[key]) >= limit:
+        raise HTTPException(status_code=429, detail="Too many requests.")
     RATE_BUCKETS[key].append(now)
 
 def hash_pw(pw):
@@ -1292,7 +1328,9 @@ def register(req: AuthReq, request: Request):
     rate_limit("reg:" + request.client.host, 8, 600)
     name = (req.name or "").strip(); key = name.lower()
     if not name: return {"ok": False, "error": "Name required"}
-    if len(req.password) < 4: return {"ok": False, "error": "Password 4+ chars"}
+    if len(name) > 80: return {"ok": False, "error": "Name must be 80 characters or fewer"}
+    if len(req.password) < 8: return {"ok": False, "error": "Password must be at least 8 characters"}
+    if len(req.password) > 256: return {"ok": False, "error": "Password is too long"}
     if key in USERS: return {"ok": False, "error": "User exists"}
     USERS[key] = {"name": name, "pass": hash_pw(req.password), "created": datetime.now().isoformat()}
     save_store()
@@ -1301,12 +1339,13 @@ def register(req: AuthReq, request: Request):
 @app.post("/login")
 def login(req: AuthReq, request: Request):
     rate_limit("login:" + request.client.host, 10, 300)
-    key = (req.name or "").strip().lower(); u = USERS.get(key)
+    name = (req.name or "").strip()
+    if not name or len(name) > 80 or len(req.password) > 256:
+        return {"ok": False, "error": "Invalid username or password"}
+    key = name.lower(); u = USERS.get(key)
+    # Login must never silently register an unknown username. Use Sign Up instead.
     if not u:
-        if len(req.password) < 4: return {"ok": False, "error": "Password 4+ chars"}
-        USERS[key] = {"name": (req.name or "").strip(), "pass": hash_pw(req.password), "created": datetime.now().isoformat()}
-        save_store()
-        return {"ok": True, "token": make_token(key), "uid": key, "user": (req.name or "").strip()}
+        return {"ok": False, "error": "Invalid username or password"}
     valid, legacy = verify_pw(req.password, u.get("pass", ""))
     if not valid: return {"ok": False, "error": "Invalid password"}
     if legacy: u["pass"] = hash_pw(req.password); save_store()
@@ -1364,12 +1403,18 @@ async def visual_search(request: Request, authorization: str = Header(default=""
 
 @app.get("/liveprices")
 def liveprices(name: str = "", authorization: str = Header(default="")):
-    require_user(authorization)
-    return {"results": fetch_live_prices(name or "")}
+    uid = require_user(authorization)
+    rate_limit("prices:" + uid, 6, 60)
+    name = (name or "").strip()[:180]
+    if not name:
+        raise HTTPException(status_code=400, detail="A product name is required.")
+    return {"results": fetch_live_prices(name)}
 
 @app.get("/pricehistory")
 def pricehistory(name: str = "", authorization: str = Header(default="")):
-    require_user(authorization)
+    uid = require_user(authorization)
+    rate_limit("history:" + uid, 30, 60)
+    name = (name or "").strip()[:180]
     key = _normalize_product_text(name)
     by_store = PRICE_OBSERVATIONS.get(key, {})
     by_day = {}
@@ -1899,7 +1944,7 @@ var AUTH_MODE='login',ROOM={code:'',joined:false,lastTs:0,timer:null},MODAL_IDX=
 function inr(v){var n=Number(v);return new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(isFinite(n)?n:0)}
 function numSafe(v){var n=Number(v);return isFinite(n)?n:0}
 function arr(x){return Array.isArray(x)?x:[]}
-function esc(v){return String(v==null?'':v).replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function esc(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
 function stars(r){var n=Math.max(0,Math.min(5,Math.round(numSafe(r))));return '★'.repeat(n)+'☆'.repeat(5-n)}
 function toast(msg){var t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(function(){t.classList.remove('show')},2200)}
 function directUrl(domain,name){
