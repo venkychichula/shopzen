@@ -2252,7 +2252,7 @@ function renderResponse(data){
     html+='</table>';
   }
   if(data.intent==='review'){
-    html+='<div class="panel"><h4>Retailer review data unavailable</h4><p>ShopZen is not connected to a verified review feed yet. I won't make up review quotes, trust scores or fake-review percentages. Open the retailer listing to read current customer reviews.</p></div>';
+    html+='<div class="panel"><h4>Retailer review data unavailable</h4><p>ShopZen is not connected to a verified review feed yet. I will not make up review quotes, trust scores or fake-review percentages. Open the retailer listing to read current customer reviews.</p></div>';
   }
   if(data.intent==='negotiate'){
     html+='<div class="panel"><h4>Suggested negotiation script</h4><p>ShopZen has not contacted the seller or agreed a price. Use this as a draft only.</p>'+
