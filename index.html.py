@@ -892,7 +892,7 @@ INTENTS:
 2) "clarify": {"intent":"clarify","summary":"friendly question line","questions":[{"q":"...","options":["..."]}]}
 3) "search": {"intent":"search","summary":"2-sentence friendly highlight","products":[{"name":"real Indian model","brand":"b","price":null,"rating":4.5,"specs":{},"pros":["p1","p2"],"cons":["c1"],"ai_reason":"why it fits THIS user"}]}
 4) "decide": {"intent":"decide","summary":"verdict","winner":{...same as product...},"runner_up":""}
-5) "timing": {"intent":"timing","summary":"advice","timing":{"product":"m","price_now":12345,"predicted_price":11800,"verdict":"WAIT","best_window":"Diwali","expected_drop_pct":10,"reason":"why"}}
+5) "timing": {"intent":"timing","summary":"explain that verified price history is unavailable","timing":{"product":"m","verdict":"NOT ENOUGH VERIFIED DATA","reason":"why"}}
 6) "compare": {"intent":"compare","summary":"s","products":["A","B"],"comparison":[{"feature":"Price","values":["100","200"]}]}
 7) "review": {"intent":"review","summary":"s","trust_score":80,"fake_pct":10,"reviews":[{"text":"review","verified":true,"rating":4}]}
 8) "negotiate": {"intent":"negotiate","summary":"s","original_price":5000,"final_price":4500,"script":["AI: Hi","Seller: Yes"]}
@@ -1678,9 +1678,9 @@ button.send:disabled{opacity:.5;cursor:not-allowed}
 <div class="hero-cap grad">Your Intent. Our Intelligence.</div>
 <p class="hero-sub">Tell me what matters to you. I'll find relevant products, check retailer listings and show prices only when I can verify them.</p>
 <div class="sugg-grid">
-<button class="sugg" onclick="sendMessage('redmi note 13 under 20000')"><span class="sugg-ic">📱</span><span class="sugg-tx"><b>Redmi Note 13 ₹20k</b><small>Real price ₹13,999 + live check</small></span></button>
+<button class="sugg" onclick="sendMessage('redmi note 13 under 20000')"><span class="sugg-ic">📱</span><span class="sugg-tx"><b>Redmi Note 13 ₹20k</b><small>Find matching models and retailer prices</small></span></button>
 <button class="sugg" onclick="sendMessage('i want earbuds')"><span class="sugg-ic">🎧</span><span class="sugg-tx"><b>I want earbuds</b><small>Friendly Q&A → exact match</small></span></button>
-<button class="sugg" onclick="sendMessage('macbook air m1')"><span class="sugg-ic">💻</span><span class="sugg-tx"><b>MacBook Air M1</b><small>Accurate ₹67,990 baseline</small></span></button>
+<button class="sugg" onclick="sendMessage('macbook air m1')"><span class="sugg-ic">💻</span><span class="sugg-tx"><b>MacBook Air M1</b><small>Check matching retailer listings</small></span></button>
 <button class="sugg" onclick="sendMessage('when is the best time to buy redmi note 13?')"><span class="sugg-ic">⏳</span><span class="sugg-tx"><b>Best time to buy?</b><small>Sale-window foresight</small></span></button>
 </div></div>
 
@@ -1946,7 +1946,7 @@ function bestDealBar(p){
 function renderStorePrices(p){
   var liveArr=arr(p.live_prices);
   var merged=liveArr.map(function(s){
-    return {store:s.store, price:s.price, url:s.url, live:!!s.live, match_type:s.match_type||"likely", product_title:s.product_title||"", sizes:arr(s.sizes)};
+    return {store:s.store, price:s.price, url:s.url, live:!!s.live, status:s.status||"search_only", checked_at:s.checked_at||"", match_type:s.match_type||"search", product_title:s.product_title||"", sizes:arr(s.sizes)};
   });
   merged.sort(function(a,b){
     if(a.live!==b.live)return a.live?-1:1;
@@ -1957,11 +1957,14 @@ function renderStorePrices(p){
   var rows=merged.map(function(s){
     var isBest=lowest&&s.store===lowest.store&&s.price!=null;
     return '<tr'+(isBest?' style="background:rgba(52,211,153,.10)"':'')+'>'+
-      '<td><b>'+esc(s.store)+'</b> '+(s.match_type==='exact'
-        ?'<span style="color:var(--green);font-size:9px;font-weight:800">MATCHED LISTING</span>'
-        :(s.live?'<span style="color:var(--amber);font-size:9px;font-weight:800">RETRIEVED RESULT</span>':'<span style="color:var(--dim);font-size:9px;font-weight:700">SEARCH LINK</span>'))+
+      '<td><b>'+esc(s.store)+'</b> '+(s.status==='price_verified'
+        ?'<span style="color:var(--green);font-size:9px;font-weight:800">PRICE VERIFIED</span>'
+        :(s.status==='product_found_price_unavailable'
+          ?'<span style="color:var(--amber);font-size:9px;font-weight:800">PRODUCT FOUND · PRICE HIDDEN</span>'
+          :'<span style="color:var(--dim);font-size:9px;font-weight:700">SEARCH LINK</span>'))+
       (isBest?' <span style="color:var(--green);font-size:10px;font-weight:800">BEST PRICE</span>':'')+
       (s.product_title?'<div style="font-size:10px;color:var(--dim);margin-top:3px">'+esc(s.product_title)+'</div>':'')+
+      (s.checked_at?'<div style="font-size:9px;color:var(--dim);margin-top:2px">Checked '+esc(s.checked_at)+'</div>':'')+
       (s.sizes.length?'<div style="font-size:10px;color:var(--dim)">Sizes listed: '+esc(s.sizes.join(', '))+'</div>':'')+'</td>'+
       '<td style="font-weight:700">'+(s.price!=null?inr(s.price):'Not retrieved')+'</td>'+
       '<td><a class="shop-btn" target="_blank" rel="noopener noreferrer" href="'+s.url+'">View ↗</a></td></tr>';
