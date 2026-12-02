@@ -1417,7 +1417,7 @@ async def visual_search(request: Request, authorization: str = Header(default=""
 @app.get("/liveprices")
 def liveprices(name: str = "", authorization: str = Header(default="")):
     uid = require_user(authorization)
-    rate_limit("prices:" + uid, 6, 60)
+    rate_limit("prices:" + uid, 12, 60)
     name = (name or "").strip()[:180]
     if not name:
         raise HTTPException(status_code=400, detail="A product name is required.")
@@ -2062,7 +2062,10 @@ function fetchLive(idx){
   var p=PSTORE[idx];if(!p)return Promise.resolve();
   if(p._liveLoading)return Promise.resolve();
   p._liveLoading=true;
-  return apiFetch('/liveprices?name='+encodeURIComponent(p.name)).then(function(r){return r.json()}).then(function(d){
+  return apiFetch('/liveprices?name='+encodeURIComponent(p.name)).then(function(r){
+    if(!r.ok)throw new Error('Retailer check returned '+r.status);
+    return r.json();
+  }).then(function(d){
     var live=arr(d.results);
     p.live_prices=live;
     var withPrice=live.filter(function(s){
@@ -2118,7 +2121,17 @@ function fetchLive(idx){
           :'No verified historical observations yet.';
       }
     }).catch(function(){});
-  }).catch(function(){}).finally(function(){p._liveLoading=false});
+  }).catch(function(){
+    p.live_prices=[];p.price=null;p.price_store='';
+    var pe=document.getElementById('price-'+idx),best=document.getElementById('best-'+idx);
+    if(pe)pe.textContent='Retailer check temporarily unavailable. Please try again shortly.';
+    if(best)best.textContent='ShopZen could not reach retailer sources right now. No price has been assumed.';
+    if(MODAL_IDX===idx){
+      document.getElementById('m-price').textContent='Price check unavailable';
+      document.getElementById('m-stores').innerHTML='<p class="range">Retailer sources could not be reached. Please try again shortly.</p>';
+      document.getElementById('m-links').innerHTML=bestDealBar(p);
+    }
+  }).finally(function(){p._liveLoading=false});
 }
 var LIVE_BUSY=false;
 function drainLive(){
@@ -2416,8 +2429,9 @@ function sendMessage(text){
   if(!text||!text.trim())return;
   startChatView();addMsg('user',text);input.value='';showTyping();
   apiFetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,user_id:UID})})
-  .then(function(r){return r.json()}).then(function(data){hideTyping();addMsg('agent',data);if(data&&data.intent==='search')refreshSidebar()})
-  .catch(function(){hideTyping();addMsg('agent',{intent:'chat',summary:'⚠️ Connection lost. Check backend.'})});
+  .then(function(r){return r.json().then(function(data){if(!r.ok)throw new Error(data.detail||'Request failed ('+r.status+')');return data})})
+  .then(function(data){hideTyping();addMsg('agent',data);if(data&&data.intent==='search')refreshSidebar()})
+  .catch(function(e){hideTyping();addMsg('agent',{intent:'chat',summary:'⚠️ '+(e.message||'Connection lost. Check backend.')})});
 }
 function send(){sendMessage(input.value)}
 var CAMERA_STREAM=null;
