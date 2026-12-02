@@ -2023,8 +2023,7 @@ function fetchLive(idx){
           :'No verified historical observations yet.';
       }
     }).catch(function(){});
-  }).catch(function(){});
-  }).finally(function(){p._liveLoading=false});
+  }).catch(function(){}).finally(function(){p._liveLoading=false});
 }
 var LIVE_BUSY=false;
 function drainLive(){
