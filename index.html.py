@@ -697,19 +697,29 @@ def _store_result(
 
     # A price is publishable only when the URL belongs to this retailer and
     # the exact product title passed the conservative match threshold.
+    title_score = _retailer_match_confidence(name, product_title) if product_title else 0.0
+    try:
+        numeric_price = float(price) if price is not None else None
+        valid_price = numeric_price is not None and 0 < numeric_price <= 10000000
+    except (TypeError, ValueError, OverflowError):
+        numeric_price = None
+        valid_price = False
     trusted_exact = (
-        match_type == "exact" and confidence >= 0.65 and bool(product_title)
-        and _is_allowed_retailer_url(store, url)
+        match_type == "exact" and confidence >= 0.65 and title_score >= 0.65
+        and _is_allowed_retailer_url(store, url) and valid_price
     )
-    if not trusted_exact:
+    if trusted_exact:
+        price = int(numeric_price) if numeric_price.is_integer() else round(numeric_price, 2)
+    else:
         live = False
         price = None
         if match_type == "exact":
             match_type = "likely" if _is_allowed_retailer_url(store, url) else "search"
 
-    if live and price is not None:
+    if live and price is not None and trusted_exact:
         price_status = "live"
     else:
+        live = False
         price_status = "unavailable"
 
     return {
