@@ -72,6 +72,55 @@ class ProductRelevanceTests(unittest.TestCase):
         with patch.object(shopzen, "_fetch_product_metadata", return_value={"price": None}):
             self.assertIsNone(shopzen._price_from_page("https://www.croma.com/product/example"))
 
+    def test_retailer_match_rejects_conflicting_phone_variant(self):
+        self.assertEqual(
+            shopzen._retailer_match_confidence("Apple iPhone 15", "Apple iPhone 15 Pro"),
+            0.0,
+        )
+
+    def test_retailer_match_rejects_conflicting_storage(self):
+        self.assertEqual(
+            shopzen._retailer_match_confidence(
+                "Samsung Galaxy S24 128GB", "Samsung Galaxy S24 256GB"
+            ),
+            0.0,
+        )
+
+    def test_retailer_match_rejects_accessory_for_main_product(self):
+        self.assertEqual(
+            shopzen._retailer_match_confidence(
+                "Samsung Galaxy A55 5G", "Samsung Galaxy A55 5G Back Cover"
+            ),
+            0.0,
+        )
+
+    def test_retailer_match_accepts_same_exact_model(self):
+        self.assertGreaterEqual(
+            shopzen._retailer_match_confidence(
+                "Samsung Galaxy A55 5G", "Samsung Galaxy A55 5G 8GB RAM"
+            ),
+            0.65,
+        )
+
+    def test_store_result_distinguishes_hidden_price_from_verified_price(self):
+        hidden = shopzen._store_result(
+            "Croma", "Example Phone", "https://www.croma.com/example",
+            match_type="exact", confidence=0.9, product_title="Example Phone"
+        )
+        verified = shopzen._store_result(
+            "Croma", "Example Phone", "https://www.croma.com/example",
+            price=19999, live=True, match_type="exact", confidence=0.9,
+            product_title="Example Phone"
+        )
+        self.assertEqual(hidden["status"], "product_found_price_unavailable")
+        self.assertIsNone(hidden["price"])
+        self.assertEqual(verified["status"], "price_verified")
+        self.assertEqual(verified["price_source"], "retailer_product_metadata")
+        self.assertTrue(verified["checked_at"])
+
+    def test_synthetic_price_history_generator_is_removed(self):
+        self.assertFalse(hasattr(shopzen, "build_price_data"))
+
     def test_phone_query_rejects_laptop(self):
         data = {
             "intent": "search",
