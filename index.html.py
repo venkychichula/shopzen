@@ -1463,6 +1463,10 @@ async def chat(req: ChatReq, request: Request, authorization: str = Header(defau
             qs=clarify_questions(current_cat,msg_text)
             if qs:
                 CLARIFY_STATE[uid]={"cat":current_cat,"qs":qs,"step":0,"answers":{}}
+                # Seed the profile with the original request before asking follow-up questions.
+                INTENT_PROFILES[uid] = merge_requirements(
+                    INTENT_PROFILES.get(uid), extract_requirements(msg_text)
+                )
                 return {"intent":"clarify","summary":"Let's narrow down the right "+current_cat+" for you. I'll only ask what's useful for this product 😊","questions":[qs[0]]}
             ASKED[uid]=True
         effective = last_query + ", " + msg_text if (last_query and is_fragment(msg_text)) else msg_text
