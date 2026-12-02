@@ -2149,7 +2149,7 @@ function bestDealBar(p){
       s.price!=null&&s.url&&s.product_title;
   }).sort(function(a,b){return a.price-b.price});
   var bs=live.length?live[0]:null;
-  var html=bs?'<a class="buy-btn" target="_blank" rel="noopener noreferrer" href="'+bs.url+'">🛒 Verified exact-variant listing — '+esc(bs.store)+' • '+inr(bs.price)+'</a> ':'';
+  var html=bs?'<a class="buy-btn" target="_blank" rel="noopener noreferrer" href="'+esc(bs.url)+'">🛒 Verified exact-variant listing — '+esc(bs.store)+' • '+inr(bs.price)+'</a> ':'';
   return html+'<button class="shop-btn" onclick="shareToGroup()">👥 Share</button><button class="shop-btn" onclick="saveWish()">🔖 Wishlist</button>';
 }
 
@@ -2182,7 +2182,7 @@ function renderStorePrices(p){
       (s.checked_at?'<div style="font-size:9px;color:var(--dim);margin-top:2px">Checked '+esc(s.checked_at)+'</div>':'')+
       (s.sizes.length?'<div style="font-size:10px;color:var(--dim)">Sizes listed: '+esc(s.sizes.join(', '))+'</div>':'')+'</td>'+
       '<td style="font-weight:700">'+(s.price!=null?inr(s.price):'Not retrieved')+'</td>'+
-      '<td><a class="shop-btn" target="_blank" rel="noopener noreferrer" href="'+s.url+'">View ↗</a></td></tr>';
+      '<td><a class="shop-btn" target="_blank" rel="noopener noreferrer" href="'+esc(s.url)+'">View ↗</a></td></tr>';
   }).join('');
   if(!rows)return '<p class="range">No retailer price could be retrieved right now. Use the product search link to check current listings.</p>';
   return '<div class="chart-box" style="margin:12px 0"><div class="chart-head"><h3>🛒 '+esc(p.name)+' — retailer results</h3>'+(lowest?'<span class="verdict verdict-BUYNOW">Lowest retrieved: '+inr(lowest.price)+'</span>':'')+'</div>'+
@@ -2267,7 +2267,7 @@ function openWish(){
   apiFetch('/wishlist').then(function(r){return r.json()}).then(function(list){
     var el=document.getElementById('w-list');window.WISH=arr(list);
     if(!window.WISH.length){el.innerHTML='<div style="color:var(--dim);text-align:center;padding:20px">Wishlist is empty. Save products from chat!</div>'}
-    else{el.innerHTML=window.WISH.map(function(w){return '<div class="wish-row"><img src="'+(w.image_url||'')+'"><div class="wish-info"><b>'+esc(w.name)+'</b><span>'+esc(w.brand||'')+' • '+inr(w.price||0)+'</span></div><button class="icon-btn" data-wish-name="'+esc(w.name)+'">🗑</button></div>'}).join('');
+    else{el.innerHTML=window.WISH.map(function(w){return '<div class="wish-row"><img src="'+esc(w.image_url||'')+'" alt=""><div class="wish-info"><b>'+esc(w.name)+'</b><span>'+esc(w.brand||'')+' • '+(w.price!=null?'₹'+inr(w.price):'Price not verified')+'</span></div><button class="icon-btn" data-wish-name="'+esc(w.name)+'">🗑</button></div>'}).join('');
     el.querySelectorAll('[data-wish-name]').forEach(function(btn){btn.addEventListener('click',function(){removeWish(btn.getAttribute('data-wish-name'))})})}
     document.getElementById('wish-overlay').classList.remove('hidden');
   });
