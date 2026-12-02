@@ -280,5 +280,48 @@ class ProductRelevanceTests(unittest.TestCase):
         self.assertEqual(result["status"], "product_found_price_unavailable")
 
 
+
+    def test_search_anchor_parser_handles_href_before_class(self):
+        parser = shopzen._SearchAnchorParser()
+        parser.feed('<a href="https://www.croma.com/example-phone" class="result__a">Example Phone</a>')
+        self.assertEqual(len(parser.results), 1)
+        self.assertEqual(parser.results[0]["url"], "https://www.croma.com/example-phone")
+        self.assertEqual(parser.results[0]["title"], "Example Phone")
+
+    def test_search_redirect_unwraps_duckduckgo_url(self):
+        target = "https://www.croma.com/example-phone"
+        wrapped = "https://duckduckgo.com/l/?uddg=" + shopzen.urllib.parse.quote(target)
+        self.assertEqual(shopzen._unwrap_search_result_url(wrapped), target)
+
+    def test_search_redirect_unwraps_bing_url(self):
+        import base64
+        target = "https://www.reliancedigital.in/example-phone"
+        encoded = "a1" + base64.urlsafe_b64encode(target.encode()).decode().rstrip("=")
+        wrapped = "https://www.bing.com/ck/a?u=" + encoded
+        self.assertEqual(shopzen._unwrap_search_result_url(wrapped), target)
+
+    def test_search_engine_falls_back_when_first_provider_has_no_target_retailer(self):
+        from unittest.mock import patch
+        first = '<a href="https://example.com/unrelated">Unrelated</a>'
+        second = '<a href="https://www.croma.com/example-phone">Example Phone</a>'
+        with patch.object(shopzen, "_http_get", side_effect=[first, second]) as get:
+            results = shopzen._search_engine_results("site:croma.com Example Phone", "croma.com")
+        self.assertEqual(results, [("https://www.croma.com/example-phone", "Example Phone")])
+        self.assertEqual(get.call_count, 2)
+
+    def test_resolver_accepts_parsed_exact_retailer_result(self):
+        from unittest.mock import patch
+        with patch.object(
+            shopzen, "_search_engine_results",
+            return_value=[("https://www.croma.com/example-phone", "Example Phone")]
+        ), patch.object(
+            shopzen, "_fetch_product_metadata",
+            return_value={"title": "Example Phone", "price": 19999}
+        ):
+            result = shopzen._resolve_exact("croma.com", "Example Phone")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["url"], "https://www.croma.com/example-phone")
+        self.assertEqual(result["details"]["price"], 19999)
+
 if __name__ == "__main__":
     unittest.main()
