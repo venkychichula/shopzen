@@ -190,7 +190,9 @@ class ProductRelevanceTests(unittest.TestCase):
         product_page = '<html><head><title>Brand Phone 5G</title></head><body>No structured price</body></html>'
         with patch.object(shopzen, "_http_get", side_effect=[search_page, product_page]):
             result = shopzen._scrape_flipkart("Brand Phone 5G")
-        self.assertIsNone(result)
+        self.assertIsNotNone(result)
+        self.assertIsNone(result["price"])
+        self.assertEqual(result["status"], "product_found_price_unavailable")
 
 
 if __name__ == "__main__":
