@@ -134,7 +134,7 @@ class ProductRelevanceTests(unittest.TestCase):
             shopzen.record_price_observations("Sample Phone 5G", [
                 shopzen._store_result(
                     "Croma", "Sample Phone 5G", "https://www.croma.com/sample",
-                    price=14999, live=True, match_type="exact",
+                    price=14999, live=True, match_type="exact", confidence=0.9,
                     product_title="Sample Phone 5G"
                 ),
                 shopzen._store_result(
