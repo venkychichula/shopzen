@@ -49,6 +49,15 @@ class ProductRelevanceTests(unittest.TestCase):
         # Unknown garment labels are preserved rather than guessed.
         self.assertIn("Utility wear by Brand X", names)
 
+    def test_unverified_ai_rating_is_not_displayed_as_a_retailer_rating(self):
+        data = {
+            "intent": "search",
+            "summary": "Options",
+            "products": [{"name": "Samsung Galaxy A55 5G", "rating": 4.9}],
+        }
+        result = shopzen.normalize_llm_data(data, "phone", query="Samsung Galaxy A55 5G")
+        self.assertIsNone(result["products"][0]["rating"])
+
     def test_generic_clothing_query_does_not_overfilter(self):
         data = {
             "intent": "search",
