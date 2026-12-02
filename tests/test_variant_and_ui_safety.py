@@ -19,6 +19,11 @@ class ExactVariantMatchingTests(unittest.TestCase):
         title = "Samsung Galaxy A55 5G 256GB"
         self.assertEqual(shopzen._retailer_match_confidence(query, title), 0.0)
 
+    def test_spaced_ram_and_storage_units_still_match(self):
+        query = "Samsung Galaxy A55 5G 8GB RAM 256GB Storage"
+        title = "Samsung Galaxy A55 5G 8 GB RAM 256 GB"
+        self.assertGreaterEqual(shopzen._retailer_match_confidence(query, title), 0.65)
+
     def test_wrong_storage_variant_is_rejected(self):
         query = "Samsung Galaxy A55 5G 8GB RAM 256GB Storage"
         title = "Samsung Galaxy A55 5G 8GB RAM 128GB"
