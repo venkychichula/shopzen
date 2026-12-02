@@ -1,0 +1,60 @@
+import importlib.util
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("shopzen_app", ROOT / "index.html.py")
+shopzen = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(shopzen)
+
+
+class ExactVariantMatchingTests(unittest.TestCase):
+    def test_exact_ram_and_storage_variant_matches(self):
+        query = "Samsung Galaxy A55 5G 8GB RAM 256GB Storage"
+        title = "Samsung Galaxy A55 5G 8GB RAM 256GB"
+        self.assertGreaterEqual(shopzen._retailer_match_confidence(query, title), 0.65)
+
+    def test_listing_missing_requested_ram_is_not_exact(self):
+        query = "Samsung Galaxy A55 5G 8GB RAM 256GB Storage"
+        title = "Samsung Galaxy A55 5G 256GB"
+        self.assertEqual(shopzen._retailer_match_confidence(query, title), 0.0)
+
+    def test_wrong_storage_variant_is_rejected(self):
+        query = "Samsung Galaxy A55 5G 8GB RAM 256GB Storage"
+        title = "Samsung Galaxy A55 5G 8GB RAM 128GB"
+        self.assertEqual(shopzen._retailer_match_confidence(query, title), 0.0)
+
+    def test_wrong_model_variant_is_rejected(self):
+        self.assertEqual(
+            shopzen._retailer_match_confidence("Samsung Galaxy A55 5G", "Samsung Galaxy A55 Pro 5G"),
+            0.0,
+        )
+
+    def test_decision_winner_rating_is_never_trusted(self):
+        data = {"intent": "decide", "summary": "Pick", "winner": {"name": "Phone", "rating": 4.8}}
+        normalized = shopzen.normalize_llm_data(data)
+        self.assertIsNone(normalized["winner"]["rating"])
+
+
+class ProductModalSafetyTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = (ROOT / "index.html.py").read_text(encoding="utf-8")
+
+    def test_modal_has_non_broken_image_fallback(self):
+        self.assertIn('id="m-img-fallback"', self.source)
+        self.assertIn("function setModalImage(url,alt)", self.source)
+        self.assertIn("function imageFallback(img)", self.source)
+
+    def test_price_ui_requires_exact_verified_listing(self):
+        self.assertIn("s.match_type==='exact'&&s.status==='price_verified'&&s.live===true", self.source)
+        self.assertIn("VERIFIED EXACT-VARIANT PRICE", self.source)
+        self.assertIn("exact variant price not verified", self.source)
+
+    def test_modal_rating_is_explicitly_unverified(self):
+        self.assertIn("Retailer rating not verified", self.source)
+        self.assertNotIn("(★'+p.rating+')", self.source)
+
+
+if __name__ == "__main__":
+    unittest.main()
