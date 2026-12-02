@@ -2507,6 +2507,11 @@ function startVoice(){
 if(UID&&TOKEN){enterApp()}else{document.getElementById('auth-overlay').classList.remove('hidden')}
 </script></body></html>"""
 
+@app.get("/health")
+def health():
+    """Lightweight liveness endpoint for Render and deployment smoke checks."""
+    return {"ok": True, "service": "ShopZen AI", "version": app.version}
+
 @app.get("/")
 def home():
     return Response(content=HTML_PAGE, media_type="text/html", headers={"Cache-Control": "no-store"})
