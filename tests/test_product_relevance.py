@@ -62,6 +62,16 @@ class ProductRelevanceTests(unittest.TestCase):
         result = shopzen.normalize_llm_data(data, "clothing", query="clothing")
         self.assertEqual(len(result["products"]), 3)
 
+    def test_generic_retailer_price_extractor_uses_structured_metadata(self):
+        from unittest.mock import patch
+        with patch.object(shopzen, "_fetch_product_metadata", return_value={"price": 24999}):
+            self.assertEqual(shopzen._price_from_page("https://www.croma.com/product/example"), 24999)
+
+    def test_generic_retailer_price_extractor_keeps_unavailable_as_none(self):
+        from unittest.mock import patch
+        with patch.object(shopzen, "_fetch_product_metadata", return_value={"price": None}):
+            self.assertIsNone(shopzen._price_from_page("https://www.croma.com/product/example"))
+
     def test_phone_query_rejects_laptop(self):
         data = {
             "intent": "search",
