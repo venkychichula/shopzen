@@ -1976,7 +1976,9 @@ function shareToGroup(){var p=window._modalProduct;if(!p)return;if(!ROOM.joined)
 
 function fetchLive(idx){
   var p=PSTORE[idx];if(!p)return Promise.resolve();
-  apiFetch('/liveprices?name='+encodeURIComponent(p.name)).then(function(r){return r.json()}).then(function(d){
+  if(p._liveLoading)return Promise.resolve();
+  p._liveLoading=true;
+  return apiFetch('/liveprices?name='+encodeURIComponent(p.name)).then(function(r){return r.json()}).then(function(d){
     var live=arr(d.results);
     p.live_prices=live;
     var exact=live.find(function(s){return s.match_type==='exact'&&s.url});
@@ -2022,6 +2024,7 @@ function fetchLive(idx){
       }
     }).catch(function(){});
   }).catch(function(){});
+  }).finally(function(){p._liveLoading=false});
 }
 var LIVE_BUSY=false;
 function drainLive(){
@@ -2118,6 +2121,8 @@ function openModal(idx){
   document.getElementById('m-specs').innerHTML=p.specs?Object.keys(p.specs).map(function(k){return '<span class="spec">'+esc(k)+': <b>'+esc(p.specs[k])+'</b></span>'}).join(''):'';
   document.getElementById('m-proscons').innerHTML=arr(p.pros).map(function(x){return '<div class="pros">✅ '+esc(x)+'</div>'}).join('')+arr(p.cons).map(function(x){return '<div class="cons">⚠️ '+esc(x)+'</div>'}).join('');
   document.getElementById('overlay').classList.remove('hidden');
+  // Restored conversation cards do not auto-fetch prices; fetch when the user opens one.
+  if(!p.live_prices&&!p._liveLoading)fetchLive(idx);
 }
 function closeModal(){document.getElementById('overlay').classList.add('hidden');MODAL_IDX=-1}
 function closeShare(){document.getElementById('share-overlay').classList.add('hidden')}
