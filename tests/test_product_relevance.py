@@ -118,6 +118,55 @@ class ProductRelevanceTests(unittest.TestCase):
         self.assertEqual(verified["price_source"], "retailer_product_metadata")
         self.assertTrue(verified["checked_at"])
 
+    def test_price_observations_store_only_verified_prices(self):
+        key = shopzen._normalize_product_text("Sample Phone 5G")
+        previous = shopzen.PRICE_OBSERVATIONS.pop(key, None)
+        try:
+            shopzen.record_price_observations("Sample Phone 5G", [
+                shopzen._store_result(
+                    "Croma", "Sample Phone 5G", "https://www.croma.com/sample",
+                    price=14999, live=True, match_type="exact",
+                    product_title="Sample Phone 5G"
+                ),
+                shopzen._store_result(
+                    "Amazon", "Sample Phone 5G", "https://www.amazon.in/s?k=sample",
+                    match_type="search"
+                ),
+            ])
+            saved = shopzen.PRICE_OBSERVATIONS[key]
+            self.assertIn("Croma", saved)
+            self.assertNotIn("Amazon", saved)
+            self.assertEqual(saved["Croma"][-1]["price"], 14999)
+        finally:
+            shopzen.PRICE_OBSERVATIONS.pop(key, None)
+            if previous is not None:
+                shopzen.PRICE_OBSERVATIONS[key] = previous
+
+    def test_price_history_endpoint_returns_real_observations(self):
+        key = shopzen._normalize_product_text("History Test Phone")
+        previous = shopzen.PRICE_OBSERVATIONS.pop(key, None)
+        try:
+            shopzen.PRICE_OBSERVATIONS[key] = {
+                "Croma": [
+                    {"date": "2026-11-30", "price": 15999, "checked_at": "2026-11-30T10:00:00+05:30", "url": "https://www.croma.com/test"},
+                    {"date": "2026-12-01", "price": 14999, "checked_at": "2026-12-01T10:00:00+05:30", "url": "https://www.croma.com/test"},
+                ],
+                "Amazon": [
+                    {"date": "2026-12-01", "price": 15499, "checked_at": "2026-12-01T11:00:00+05:30", "url": "https://www.amazon.in/dp/TEST123456"},
+                ],
+            }
+            result = shopzen.pricehistory(
+                "History Test Phone",
+                authorization="Bearer " + shopzen.make_token("history-test")
+            )
+            self.assertEqual(result["history"], [15999, 14999])
+            self.assertEqual(result["count"], 2)
+            self.assertEqual(result["observations"][-1]["store"], "Croma")
+        finally:
+            shopzen.PRICE_OBSERVATIONS.pop(key, None)
+            if previous is not None:
+                shopzen.PRICE_OBSERVATIONS[key] = previous
+
     def test_synthetic_price_history_generator_is_removed(self):
         self.assertFalse(hasattr(shopzen, "build_price_data"))
 
