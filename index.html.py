@@ -24,7 +24,10 @@ except ImportError:
     OpenAI = None; client = None
 MODELS = ["openai/gpt-oss-20b"]
 VISION_MODEL = os.getenv("SHOPZEN_VISION_MODEL", "qwen/qwen3.8-27b")
-STORE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_store.json")
+STORE_FILE = os.getenv(
+    "SHOPZEN_STORE_FILE",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_store.json")
+)
 USERS, FEEDBACK, SEARCH_HISTORY, CONVERSATIONS, ROOMS, WISHLISTS = {}, [], {}, {}, {}, {}
 LAST_ACTIVE, RATE_BUCKETS, ASKED, CLARIFY_STATE = {}, {}, {}, {}
 SESSION_TTL = 60 * 60 * 24 * 7
