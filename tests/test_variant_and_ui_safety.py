@@ -135,6 +135,25 @@ class ProductModalSafetyTests(unittest.TestCase):
     def test_app_can_start_without_an_ai_api_key(self):
         self.assertIn("if GROQ_API_KEY else None", self.source)
 
+    def test_history_context_does_not_repeat_unverified_null_prices(self):
+        summary = shopzen.condense({
+            "intent": "search",
+            "products": [{"name": "Samsung Galaxy A55 5G", "price": None}],
+            "summary": "A relevant phone option."
+        })
+        self.assertIn("Samsung Galaxy A55 5G", summary)
+        self.assertNotIn("None", summary)
+        self.assertNotIn("Rs", summary)
+
+    def test_empty_feedback_does_not_claim_a_perfect_score(self):
+        original = shopzen.FEEDBACK
+        try:
+            shopzen.FEEDBACK = []
+            self.assertEqual(shopzen.get_stats()["score"], 0)
+            self.assertEqual(shopzen.get_stats()["total"], 0)
+        finally:
+            shopzen.FEEDBACK = original
+
     def test_modal_has_non_broken_image_fallback(self):
         self.assertIn('id="m-img-fallback"', self.source)
         self.assertIn("function setModalImage(url,alt)", self.source)
