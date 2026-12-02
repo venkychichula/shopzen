@@ -1122,16 +1122,20 @@ def get_image_url(prompt, name):
 def condense(data):
     intent = data.get("intent"); summ = str(data.get("summary") or "")[:140]
     if intent == "search" and data.get("products"):
-        return "AI recommended: " + ", ".join([str(p.get("name")) + " (Rs " + str(p.get("price")) + ")" for p in data["products"][:4]]) + ". " + summ
+        names = [str(p.get("name") or "") for p in data["products"][:4] if isinstance(p, dict)]
+        return "Previous product suggestions: " + ", ".join(names) + ". " + summ
     if intent == "decide" and data.get("winner"):
-        return "FINAL pick: " + str(data["winner"].get("name")) + " (Rs " + str(data["winner"].get("price")) + "). " + summ
+        winner = data["winner"] if isinstance(data["winner"], dict) else {}
+        return "Previous final pick: " + str(winner.get("name") or "unspecified product") + ". " + summ
     if intent == "timing" and data.get("timing"):
-        return "AI timing: " + str(data["timing"].get("verdict")) + " for " + str(data["timing"].get("product")) + ". " + summ
-    return "AI said: " + summ
+        timing = data["timing"] if isinstance(data["timing"], dict) else {}
+        return "Price-history status: " + str(timing.get("verdict") or "unavailable") + " for " + str(timing.get("product") or "this product") + ". " + summ
+    return "Previous assistant response: " + summ
 
 def get_stats():
-    total = len(FEEDBACK); up = sum(1 for f in FEEDBACK if f["rating"] == "up")
-    return {"total": total, "up": up, "down": total - up, "score": round(up / total * 100) if total else 100}
+    total = len(FEEDBACK)
+    up = sum(1 for item in FEEDBACK if isinstance(item, dict) and item.get("rating") == "up")
+    return {"total": total, "up": up, "down": total - up, "score": round(up / total * 100) if total else 0}
 
 def call_llm(messages):
     last_error = None
@@ -2060,7 +2064,7 @@ function refreshAnalytics(){
   });
 }
 setInterval(refreshAnalytics,10000);
-function updateStats(s){if(!s)return;document.getElementById('stats-badge').textContent='👍 '+s.score+'% helpful • '+s.total+' rating'+(s.total===1?'':'s')}
+function updateStats(s){if(!s)return;document.getElementById('stats-badge').textContent=s.total?'👍 '+s.score+'% helpful • '+s.total+' rating'+(s.total===1?'':'s'):'No feedback yet'}
 fetch('/stats').then(function(r){return r.json()}).then(updateStats);
 
 function openAbout(){document.getElementById('about-overlay').classList.remove('hidden')}
