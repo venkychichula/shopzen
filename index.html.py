@@ -338,9 +338,10 @@ def _resolve_exact(domain, name):
         q = urllib.parse.quote('site:' + domain + ' ' + name)
         page = _http_get("https://html.duckduckgo.com/html/?q=" + q)
         store = next((k for k, v in STORE_DOMAINS.items() if v == domain), None)
-        if not store: return None
+        if not store:
+            return None
         anchors = re.findall(
-            r'<a\\b[^>]*class=["\\'][^"\\']*result__a[^"\\']*["\\'][^>]*href=["\\']([^"\\']+)["\\'][^>]*>(.*?)</a>',
+            r'<a\b[^>]*class=["\'][^"\']*result__a[^"\']*["\'][^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',
             page, re.I | re.S
         )
         candidates = []
@@ -350,28 +351,29 @@ def _resolve_exact(domain, name):
             if target.startswith("//duckduckgo.com/l/"):
                 target = urllib.parse.parse_qs(urllib.parse.urlparse("https:" + target).query).get("uddg", [""])[0]
             target = urllib.parse.unquote(html.unescape(target))
-            if not _is_allowed_retailer_url(store, target): continue
+            if not _is_allowed_retailer_url(store, target):
+                continue
             path = urllib.parse.urlparse(target).path.lower()
-            if not path or any(x in path for x in ("/search", "/category", "/collections", "/sale", "/help")): continue
-            result_title = re.sub(r"\\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw_title))).strip()
+            if not path or any(x in path for x in ("/search", "/category", "/collections", "/sale", "/help")):
+                continue
+            result_title = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw_title))).strip()
             score = max(_match_confidence(name, result_title), _match_confidence(name, path.replace("/", " ")))
-            if score >= 0.35: candidates.append((score, target, result_title))
+            if score >= 0.35:
+                candidates.append((score, target, result_title))
         candidates.sort(key=lambda x: x[0], reverse=True)
         for score, target, result_title in candidates[:5]:
             details = _fetch_product_metadata(target)
             actual_title = details.get("title") or result_title
-            if _match_confidence(name, actual_title) >= 0.35: return target
+            if _match_confidence(name, actual_title) >= 0.35:
+                return target
         return None
     except Exception as exc:
         print("RETAILER SEARCH ERROR:", domain, str(exc)[:160])
         return None
 
 
-# Price extraction
-# ---------------------------------------------------------
-
 def _fetch_product_metadata(url):
-    """Extract a price only when it belongs to a Product/Offer or explicit price metadata."""
+    """Extract a price tied to retailer Product/Offer metadata, not arbitrary page text."""
     empty = {"title": "", "image_url": "", "brand": "", "price": None, "sizes": []}
     try:
         page = _http_get(url)
@@ -381,49 +383,65 @@ def _fetch_product_metadata(url):
 
         def tag_attrs(tag):
             return {k.lower(): html.unescape(v) for k, _, v in re.findall(
-                r'([a-zA-Z_:][-a-zA-Z0-9_:.]*)\\s*=\\s*(["\\'])(.*?)\\2', tag, re.I | re.S
+                r"""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(["'])(.*?)\2""", tag, re.I | re.S
             )}
 
-        for tag in re.findall(r'<meta\\b[^>]*>', page, re.I | re.S):
+        for tag in re.findall(r"<meta\b[^>]*>", page, re.I | re.S):
             a = tag_attrs(tag)
             key = (a.get("property") or a.get("name") or a.get("itemprop") or "").lower()
             value = (a.get("content") or "").strip()
-            if key in ("og:title", "twitter:title") and value and not title: title = value
-            elif key in ("og:image", "twitter:image") and value and not image_url: image_url = value
-            elif key in ("product:brand", "brand") and value and not brand: brand = value
+            if key in ("og:title", "twitter:title") and value and not title:
+                title = value
+            elif key in ("og:image", "twitter:image") and value and not image_url:
+                image_url = value
+            elif key in ("product:brand", "brand") and value and not brand:
+                brand = value
             elif key in ("product:price:amount", "og:price:amount", "price", "product:price") and value:
                 candidates.append((value, a.get("currency", "")))
             elif key in ("product:price:currency", "og:price:currency", "pricecurrency") and value and candidates:
                 candidates[-1] = (candidates[-1][0], value)
 
         title_box, image_box, brand_box = [title], [image_url], [brand]
+
         def walk(node):
             if isinstance(node, list):
-                for child in node: walk(child)
+                for child in node:
+                    walk(child)
             elif isinstance(node, dict):
                 typ = node.get("@type", [])
                 types = [str(x).lower() for x in (typ if isinstance(typ, list) else [typ])]
                 if any("product" in x for x in types) or ("offers" in node and "name" in node):
-                    if node.get("name") and not title_box[0]: title_box[0] = str(node["name"])
+                    if node.get("name") and not title_box[0]:
+                        title_box[0] = str(node["name"])
                     img = node.get("image")
-                    if img and not image_box[0]: image_box[0] = str(img[0] if isinstance(img, list) else img)
+                    if img and not image_box[0]:
+                        image_box[0] = str(img[0] if isinstance(img, list) else img)
                     b = node.get("brand")
-                    if b and not brand_box[0]: brand_box[0] = str(b.get("name") if isinstance(b, dict) else b)
+                    if b and not brand_box[0]:
+                        brand_box[0] = str(b.get("name") if isinstance(b, dict) else b)
                     size = node.get("size")
-                    if size: sizes.extend(size if isinstance(size, list) else [str(size)])
+                    if size:
+                        sizes.extend(size if isinstance(size, list) else [str(size)])
                     offers = node.get("offers") or []
                     for offer in (offers if isinstance(offers, list) else [offers]):
                         if isinstance(offer, dict):
                             value = offer.get("price") or offer.get("lowPrice")
-                            if value is not None: candidates.append((str(value), str(offer.get("priceCurrency") or "")))
+                            if value is not None:
+                                candidates.append((str(value), str(offer.get("priceCurrency") or "")))
                 for child in node.values():
-                    if isinstance(child, (dict, list)): walk(child)
+                    if isinstance(child, (dict, list)):
+                        walk(child)
 
-        for block in re.findall(r'<script\\b[^>]*type=["\\']application/ld\\+json["\\'][^>]*>(.*?)</script>', page, re.I | re.S):
-            try: walk(json.loads(block.strip().replace("<!--", "").replace("-->", "")))
-            except Exception: continue
+        for block in re.findall(
+            r"""<script\b[^>]*type=["']application/ld\+json["'][^>]*>(.*?)</script>""",
+            page, re.I | re.S
+        ):
+            try:
+                walk(json.loads(block.strip().replace("<!--", "").replace("-->", "")))
+            except Exception:
+                continue
+
         title, image_url, brand = title_box[0], image_box[0], brand_box[0]
-
         host = (urllib.parse.urlparse(url).hostname or "").lower()
         indian_host = any(host == d or host.endswith("." + d) for d in (
             "amazon.in", "flipkart.com", "croma.com", "tatacliq.com", "reliancedigital.in",
@@ -432,32 +450,41 @@ def _fetch_product_metadata(url):
         price = None
         for raw, currency in candidates:
             cur = str(currency).strip().upper()
-            if cur and cur not in ("INR", "RS", "₹"): continue
-            if not cur and not indian_host: continue
+            if cur and cur not in ("INR", "RS", "₹"):
+                continue
+            if not cur and not indian_host:
+                continue
             try:
                 value = float(re.sub(r"[^0-9.]", "", str(raw).replace(",", "")))
                 if 1 <= value <= 10000000:
                     price = int(value) if value.is_integer() else round(value, 2)
                     break
-            except Exception: continue
+            except Exception:
+                continue
+
         if not title:
-            m = re.search(r'<title[^>]*>(.*?)</title>', page, re.I | re.S)
-            if m: title = re.sub(r"<[^>]+>", "", m.group(1)).strip()
+            m = re.search(r"<title[^>]*>(.*?)</title>", page, re.I | re.S)
+            if m:
+                title = re.sub(r"<[^>]+>", "", m.group(1)).strip()
         if image_url:
             image_url = urllib.parse.urljoin(url, image_url)
-            if not image_url.startswith("https://"): image_url = ""
-        return {"title": html.unescape(title)[:240], "image_url": image_url[:1000],
-                "brand": brand[:100], "price": price,
-                "sizes": list(dict.fromkeys(str(x) for x in sizes if x))[:12]}
+            if not image_url.startswith("https://"):
+                image_url = ""
+        return {
+            "title": html.unescape(title)[:240],
+            "image_url": image_url[:1000],
+            "brand": brand[:100],
+            "price": price,
+            "sizes": list(dict.fromkeys(str(x) for x in sizes if x))[:12]
+        }
     except Exception as exc:
         print("PRODUCT METADATA ERROR:", urllib.parse.urlparse(url).netloc, str(exc)[:160])
         return empty
 
 
 def _price_from_page(url):
-    """Return a verified INR price from a retailer product page, if exposed."""
-    details = _fetch_product_metadata(url)
-    return details.get("price")
+    """Return a retailer-published INR price when structured product metadata exposes it."""
+    return _fetch_product_metadata(url).get("price")
 
 
 def _fashion_candidate_matches(query, title):
