@@ -68,59 +68,7 @@ def verify_token(tok):
         return None
 
 # --------------- REAL-PRICE KNOWLEDGE ENGINE (true street prices) ---------------
-PRICE_KB = [
-    # phones
-    ("redmi note 13 pro", 19999), ("redmi note 13", 13999), ("redmi note 14 pro", 21999),
-    ("redmi 13c", 7499), ("redmi 12 5g", 9999), ("redmi 12", 8999),
-    ("samsung galaxy m15", 10999), ("samsung galaxy m35", 17999), ("samsung galaxy a15", 12499),
-    ("samsung galaxy a55", 27999), ("samsung galaxy s23 fe", 36999), ("samsung galaxy s24", 57999),
-    ("iphone 15 pro", 119900), ("iphone 15", 65999), ("iphone 14", 57999), ("iphone 13", 49999),
-    ("oneplus nord ce4 lite", 19999), ("oneplus nord ce4", 24999), ("oneplus 12r", 39999), ("oneplus 12", 64999),
-    ("realme narzo 70x", 13999), ("realme narzo 70", 15999), ("realme 12 pro", 21999), ("realme c67", 12999),
-    ("vivo t3 5g", 16999), ("vivo t3", 16999), ("vivo y28", 11999), ("vivo y18", 9499),
-    ("iqoo z9 5g", 17999), ("iqoo z9", 17999), ("iqoo neo 9", 29999),
-    ("poco x6 pro", 26999), ("poco x6", 21999), ("poco m6 pro", 10999), ("poco c65", 7499),
-    # laptops
-    ("macbook air m1", 67990), ("macbook air m2", 84990), ("macbook pro m3", 159900),
-    ("hp 15s", 48990), ("hp laptop 15", 42990), ("hp pavilion 15", 62990), ("hp victus", 72990),
-    ("lenovo ideapad slim 3", 38990), ("lenovo ideapad 3", 36990), ("lenovo ideapad slim 5", 55990),
-    ("lenovo legion 5", 92990), ("lenovo loq", 72990),
-    ("asus vivobook 15", 41990), ("asus vivobook 16", 52990), ("asus tuf f15", 72990), ("asus tuf gaming", 74990),
-    ("acer nitro v", 62990), ("acer nitro 5", 69990), ("acer aspire 5", 45990), ("acer aspire 3", 32990),
-    ("dell inspiron 15", 47990), ("dell g15", 79990), ("msi gf63", 64990),
-    # earbuds
-    ("boat airdopes 141", 1099), ("boat airdopes 311", 1299), ("boat airdopes 161", 999),
-    ("boat airdopes 138", 899), ("boat airdopes 800", 1499),
-    ("noise buds connect", 999), ("noise tws neo", 899), ("noise air buds", 1299),
-    ("jbl wave beam", 1799), ("jbl wave buds", 1499), ("jbl tune 500", 2999),
-    ("oneplus buds z2", 2999), ("oneplus buds 3", 4999),
-    ("oppo enco air3", 1999), ("realme buds air 5", 1799), ("sony wi-c100", 1490),
-    # headphones
-    ("jbl tune 510bt", 2499), ("jbl tune 770nc", 4999), ("sony wh-ch520", 2990),
-    ("sony wh-1000xm5", 26990), ("boat rockerz 450", 1499), ("boat rockerz 550", 1999),
-    ("sennheiser hd 206", 1790), ("bo at rockerz", 1499),
-    # watches
-    ("noise colorfit pro 5", 2499), ("noise colorfit pro 4", 1999), ("noise colorfit pulse 3", 1799),
-    ("fire-boltt ninja", 1299), ("fire-boltt phoenix", 1099), ("fire boltt", 1299),
-    ("boat wave sigma", 1499), ("boat storm", 1299), ("titan smart", 4999),
-    ("samsung galaxy watch6", 21999), ("apple watch se", 29900),
-    # shoes
-    ("nike revolution 7", 2699), ("nike downshifter 13", 3299), ("nike air force 1", 8695),
-    ("adidas runfalcon 3", 2799), ("adidas duramo sl", 2999), ("adidas galaxy step", 2499),
-    ("puma smash v2", 2499), ("puma rickie", 1999), ("campus oxyfit", 1299), ("campus", 1199),
-    ("asian wonder", 799), ("sparx", 999),
-    # tv / tablet / camera
-    ("mi tv 43", 24999), ("redmi smart tv 43", 24999), ("samsung 43 inch tv", 28990), ("lg 43 inch tv", 27990),
-    ("ipad 10th gen", 34999), ("ipad 9th gen", 29900), ("samsung galaxy tab a9", 13999),
-    ("lenovo tab m10", 11999), ("oneplus pad", 29999),
-    ("canon eos 1500d", 35990), ("nikon d3500", 38990), ("sony zv-1f", 44990), ("gopro hero 12", 32990),
-]
-KB_SORTED = sorted(PRICE_KB, key=lambda kv: len(kv[0]), reverse=True)
-def kb_price(name):
-    n = (name or "").lower()
-    for keys, price in KB_SORTED:
-        if keys in n: return price
-    return None
+# Static catalogue prices are intentionally not used as current-price evidence.
 
 # ------------------- RETAILER ENGINE V2 -------------------
 # ShopZen V2:
@@ -241,6 +189,44 @@ def _match_confidence(query, candidate):
     overlap = len(q_tokens & c_tokens)
 
     return round(overlap / max(len(q_tokens), 1), 2)
+
+def _retailer_match_confidence(query, candidate):
+    """Conservative product-page match; reject conflicting model/variant details."""
+    q = _normalize_product_text(query)
+    c = _normalize_product_text(candidate)
+    qt, ct = _product_tokens(q), _product_tokens(c)
+    if not qt or not ct:
+        return 0.0
+
+    accessory_terms = {
+        "case", "cover", "charger", "cable", "screen protector",
+        "tempered glass", "back cover", "phone holder", "laptop bag",
+        "laptop sleeve", "keyboard cover", "watch strap"
+    }
+    if any(term in c for term in accessory_terms) and not any(term in q for term in accessory_terms):
+        return 0.0
+
+    q_models = {t for t in qt if re.search(r"\\d", t)}
+    c_models = {t for t in ct if re.search(r"\\d", t)}
+    if q_models and not q_models.issubset(c_models):
+        return 0.0
+
+    q_storage = set(re.findall(r"\\b(\\d{2,4})\\s?(gb|tb)\\b", q))
+    c_storage = set(re.findall(r"\\b(\\d{2,4})\\s?(gb|tb)\\b", c))
+    if q_storage and c_storage and q_storage.isdisjoint(c_storage):
+        return 0.0
+
+    variants = {"pro", "plus", "ultra", "max", "mini", "lite", "fe", "neo", "se", "fold", "flip"}
+    q_variants, c_variants = qt & variants, ct & variants
+    if q_variants != c_variants and (q_variants or c_variants):
+        return 0.0
+
+    q_garment, c_garment = extract_garment_type(q), extract_garment_type(c)
+    if q_garment and c_garment and q_garment != c_garment:
+        return 0.0
+
+    score = len(qt & ct) / max(1, len(qt))
+    return round(score, 2) if score >= 0.65 else 0.0
 
 
 # ---------------------------------------------------------
@@ -364,7 +350,7 @@ def _resolve_exact(domain, name):
         for score, target, result_title in candidates[:5]:
             details = _fetch_product_metadata(target)
             actual_title = details.get("title") or result_title
-            if _match_confidence(name, actual_title) >= 0.35:
+            if _retailer_match_confidence(name, actual_title) >= 0.65:
                 # Reuse the metadata already fetched for this product page.
                 return {"url": target, "details": details, "result_title": result_title}
         return None
@@ -683,7 +669,12 @@ def _store_result(
             max(0.0, min(1.0, confidence)),
             2
         ),
-        "price_status": price_status,
+        "price_status": "verified" if price_status == "live" else "unavailable",
+        "status": "price_verified" if live and price is not None else (
+            "product_found_price_unavailable" if match_type in {"exact", "likely"} else "search_only"
+        ),
+        "price_source": "retailer_product_metadata" if live and price is not None else None,
+        "checked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "product_title": product_title,
         "image_url": image_url,
         "brand": brand,
@@ -706,16 +697,14 @@ def _scrape_product_search(store, name, search_url, link_pattern, base_url):
         for url in urls[:6]:
             details = _fetch_product_metadata(url)
             title = details.get("title") or ""
-            score = _match_confidence(name, title) if title else 0.0
-            # Reject unrelated cards and never borrow a price from a neighbouring card.
-            if not title or score < 0.35:
+            score = _retailer_match_confidence(name, title) if title else 0.0
+            # Keep a verified matching product link even when its price is hidden.
+            if not title or score < 0.65:
                 continue
             price = details.get("price")
-            if price is None:
-                continue
             return _store_result(
-                store, name, url, price=price, live=True,
-                match_type="exact" if score >= 0.60 else "likely",
+                store, name, url, price=price, live=price is not None,
+                match_type="exact",
                 confidence=score, product_title=title,
                 image_url=details.get("image_url", ""),
                 brand=details.get("brand", ""),
@@ -747,10 +736,10 @@ def _scrape_amazon(name):
 def _live_store(store, name):
     if store == "Amazon":
         result = _scrape_amazon(name)
-        if result and result.get("price") is not None: return result
+        if result: return result
     if store == "Flipkart":
         result = _scrape_flipkart(name)
-        if result and result.get("price") is not None: return result
+        if result: return result
     domain = STORE_DOMAINS.get(store)
     if not domain: return _store_result(store, name, direct_url(store, name))
     candidate = _resolve_exact(domain, name)
@@ -758,8 +747,8 @@ def _live_store(store, name):
         candidate_url = candidate["url"]
         details = candidate["details"]
         actual_title = details.get("title") or candidate.get("result_title", "")
-        score = _match_confidence(name, actual_title) if actual_title else 0.0
-        if _is_allowed_retailer_url(store, candidate_url) and score >= 0.35:
+        score = _retailer_match_confidence(name, actual_title) if actual_title else 0.0
+        if _is_allowed_retailer_url(store, candidate_url) and score >= 0.65:
             price = details.get("price")
             return _store_result(
                 store, name, candidate_url, price=price, live=price is not None,
@@ -1010,33 +999,6 @@ def is_fragment(msg):
 def get_image_url(prompt, name):
     # AI-generated illustrations must not be presented as product photos.
     return ""
-
-def build_price_data(price, trend, name):
-    price = max(1, int(to_num(price, 0)))
-    rnd = random.Random(int(hashlib.md5(str(name).encode()).hexdigest(), 16))
-    today = datetime.now()
-    if trend == "falling": start = price * rnd.uniform(1.10, 1.22)
-    elif trend == "rising": start = price * rnd.uniform(0.90, 0.97)
-    else: start = price * rnd.uniform(1.00, 1.08)
-    history = []
-    for i in range(12):
-        t = i / 11
-        val = (start + (price - start) * t) * (1 + rnd.uniform(-0.02, 0.02))
-        if 5 <= i <= 8 and rnd.random() < 0.5: val *= 0.95
-        history.append(round(val))
-    history[-1] = price
-    if trend == "falling": forecast = [round(price * (1 - 0.008 * (i + 1))) for i in range(4)]
-    elif trend == "rising": forecast = [round(price * (1 + 0.006 * (i + 1))) for i in range(4)]
-    else: forecast = [round(price * (1 + rnd.uniform(-0.004, 0.004) * (i + 1))) for i in range(4)]
-    labels = [(today - timedelta(days=7 * (11 - i))).strftime("%d %b") for i in range(12)]
-    labels += [(today + timedelta(days=7 * (i + 1))).strftime("%d %b") for i in range(4)]
-    predicted = forecast[-1]
-    drop_pct = round((price - predicted) / price * 100, 1) if price else 0
-    if drop_pct >= 2: verdict, advice = "WAIT", "Price trending down. Wait 2-4 weeks to save about Rs " + str(price - predicted) + "."
-    elif drop_pct <= -2: verdict, advice = "BUY NOW", "Price rising. Buy soon before it crosses Rs " + str(predicted) + "."
-    else: verdict, advice = "BUY NOW", "Price is stable. Buy when convenient."
-    return {"history": history, "forecast": forecast, "labels": labels, "predicted_price": predicted,
-            "verdict": verdict, "advice": advice, "lowest": min(history), "highest": max(history)}
 
 def condense(data):
     intent = data.get("intent"); summ = str(data.get("summary") or "")[:140]
@@ -1473,13 +1435,15 @@ async def chat(req: ChatReq, request: Request, authorization: str = Header(defau
                 data["winner"] = w
             except Exception: pass
         if data.get("intent") == "timing" and data.get("timing"):
-            try:
-                t = data["timing"]
-                kp = kb_price(t.get("product"))
-                if kp: t["price_now"] = kp
-                trend = "falling" if t.get("verdict") == "WAIT" else "stable"
-                t["price_data"] = build_price_data(t.get("price_now", 0), trend, t.get("product")); data["timing"] = t
-            except Exception: pass
+            t = data["timing"]
+            t["price_now"] = None
+            t["predicted_price"] = None
+            t["expected_drop_pct"] = None
+            t["price_data"] = None
+            t["verdict"] = "NOT ENOUGH VERIFIED DATA"
+            t["best_window"] = ""
+            t["reason"] = "ShopZen does not yet have enough timestamped retailer price observations for this product. I won't invent a current price or prediction."
+            data["timing"] = t
         history.append({"role": "user", "content": effective}); history.append({"role": "assistant", "content": condense(data)})
         if len(history) > 24: del history[:-24]
         conv = CONVERSATIONS.setdefault(uid, [])
@@ -1712,7 +1676,7 @@ button.send:disabled{opacity:.5;cursor:not-allowed}
 <div style="display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;color:var(--dim);border:1px solid var(--border);border-radius:99px;padding:7px 14px;background:var(--card)"><span style="width:7px;height:7px;border-radius:50%;background:var(--grad)"></span> SHOPZEN AI • TRUSTED REAL PRICES</div>
 <h1 class="hero-title">Hello, <span class="grad" id="hero-name">friend</span> —<br>what are we shopping today? 😊</h1>
 <div class="hero-cap grad">Your Intent. Our Intelligence.</div>
-<p class="hero-sub">I ask your budget, brand, colour & who it's for — then show the REAL market price and one exact buy link you can trust.</p>
+<p class="hero-sub">Tell me what matters to you. I'll find relevant products, check retailer listings and show prices only when I can verify them.</p>
 <div class="sugg-grid">
 <button class="sugg" onclick="sendMessage('redmi note 13 under 20000')"><span class="sugg-ic">📱</span><span class="sugg-tx"><b>Redmi Note 13 ₹20k</b><small>Real price ₹13,999 + live check</small></span></button>
 <button class="sugg" onclick="sendMessage('i want earbuds')"><span class="sugg-ic">🎧</span><span class="sugg-tx"><b>I want earbuds</b><small>Friendly Q&A → exact match</small></span></button>
@@ -1730,7 +1694,7 @@ button.send:disabled{opacity:.5;cursor:not-allowed}
 <button class="icon-btn" onclick="startVoice()">🎤</button>
 <button class="send" id="send-btn" onclick="send()">Send</button>
 </div></div>
-<div class="fine">Prices verified against real Indian market data + live store fetch. • Your Intent. Our Intelligence.</div>
+<div class="fine">Retailer prices are shown only when verified from a matching product page. • Your Intent. Our Intelligence.</div>
 </main></div>
 
 <button class="fab" onclick="openGroup()" title="Group Chat">👥</button>
@@ -1787,16 +1751,16 @@ button.send:disabled{opacity:.5;cursor:not-allowed}
 <div class="hero-cap grad" style="margin:6px 0 10px">Your Intent. Our Intelligence.</div>
 <p style="color:var(--dim);font-size:13px;margin-bottom:16px;line-height:1.6">A friendly AI shopkeeper with a Real-Price Knowledge Engine: accurate Indian street prices, live store verification, and one exact buy link.</p>
 <div class="about-grid">
-<div class="about-card"><b>💯 Trusted Prices</b><span>100+ popular products priced at true market rates; live fetch confirms.</span></div>
+<div class="about-card"><b>💯 Trusted Prices</b><span>Live retailer prices appear only when a matching product page exposes a verifiable amount.</span></div>
 <div class="about-card"><b>🗣️ Conversational Discovery</b><span>Budget → brand → colour/who → exact match.</span></div>
 <div class="about-card"><b>🎯 One Exact Buy Button</b><span>Only the store you tap opens, on the exact product page.</span></div>
-<div class="about-card"><b>🛍️ 7-Store Comparison</b><span>LIVE rows + tight ±5% estimates.</span></div>
+<div class="about-card"><b>🛍️ Retailer Comparison</b><span>Matching product pages and verified prices where available.</span></div>
 <div class="about-card"><b>🏆 Final Decisions</b><span>One decisive winner with trophy card.</span></div>
 <div class="about-card"><b>⏳ Best-Time-To-Buy</b><span>Price graph + BUY/WAIT verdict.</span></div>
 <div class="about-card"><b>🔐 Persistent Login</b><span>Signed 7-day tokens — never re-login.</span></div>
 <div class="about-card"><b>👥 Group Chat + 🌓 Themes</b><span>Rooms, @zen, TTS, wishlist, 3 themes.</span></div>
 </div>
-<div style="margin-top:14px;font-size:11px;color:var(--dim);background:rgba(217,119,6,.06);border:1px solid rgba(217,119,6,.2);border-radius:12px;padding:11px;line-height:1.6">⚠️ LIVE = fetched from the store right now; AI CHECK = verified estimate. Powered by Groq Llama.</div>
+<div style="margin-top:14px;font-size:11px;color:var(--dim);background:rgba(217,119,6,.06);border:1px solid rgba(217,119,6,.2);border-radius:12px;padding:11px;line-height:1.6">⚠️ VERIFIED = price read from a matching retailer product page. Search links are not price quotes.</div>
 </div></div>
 
 <div id="camera-overlay" class="overlay hidden" onclick="closeCamera()"><div class="modal small" onclick="event.stopPropagation()">
@@ -1829,7 +1793,24 @@ function arr(x){return Array.isArray(x)?x:[]}
 function esc(v){return String(v==null?'':v).replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function stars(r){var n=Math.max(0,Math.min(5,Math.round(numSafe(r))));return '★'.repeat(n)+'☆'.repeat(5-n)}
 function toast(msg){var t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(function(){t.classList.remove('show')},2200)}
-function directUrl(domain,name){return 'https://duckduckgo.com/?q='+encodeURIComponent('!ducky site:'+domain+' "'+name+'"')}
+function directUrl(domain,name){
+  var q=encodeURIComponent(name||'');
+  var urls={
+    'amazon.in':'https://www.amazon.in/s?k='+q,
+    'flipkart.com':'https://www.flipkart.com/search?q='+q,
+    'croma.com':'https://www.croma.com/search/?text='+q,
+    'tatacliq.com':'https://www.tatacliq.com/search/?searchText='+q,
+    'reliancedigital.in':'https://www.reliancedigital.in/search?q='+q,
+    'vijaysales.com':'https://www.vijaysales.com/search/'+q,
+    'snapdeal.com':'https://www.snapdeal.com/search?keyword='+q,
+    'myntra.com':'https://www.myntra.com/search?q='+q,
+    'ajio.com':'https://www.ajio.com/search/?text='+q,
+    'hm.com':'https://www2.hm.com/en_in/search-results.html?q='+q,
+    'zara.com':'https://www.zara.com/in/en/search?searchTerm='+q,
+    'levi.in':'https://www.levi.in/search?q='+q
+  };
+  return urls[domain]||('https://www.google.com/search?q='+encodeURIComponent('site:'+domain+' '+name));
+}
 
 function apiFetch(url,options){
   options=options||{};options.headers=options.headers||{};
@@ -1915,9 +1896,8 @@ function fetchLive(idx){
   apiFetch('/liveprices?name='+encodeURIComponent(p.name)).then(function(r){return r.json()}).then(function(d){
     var live=arr(d.results);
     p.live_prices=live;
-    var isFashion=p.category==='clothing';
     var exact=live.find(function(s){return s.match_type==='exact'&&s.url});
-    var withPrice=live.filter(function(s){return (isFashion?s.match_type==='exact':!!s.live)&&s.price!=null&&s.url}).sort(function(a,b){return a.price-b.price});
+    var withPrice=live.filter(function(s){return s.status==='price_verified'&&s.live===true&&s.price!=null&&s.url}).sort(function(a,b){return a.price-b.price});
     var pe=document.getElementById('price-'+idx);
     var b=document.getElementById('best-'+idx);
     if(exact){
@@ -1931,11 +1911,11 @@ function fetchLive(idx){
       var brandEl=document.getElementById('brand-'+idx);
       if(brandEl)brandEl.textContent=p.brand;
       if(MODAL_IDX===idx)document.getElementById('m-brand').textContent=p.brand.toUpperCase();
-      if(b)b.textContent='Matching product listing found at '+exact.store+'. Check available sizes and final details on the retailer page.';
+      if(b)b.textContent=(exact.status==='price_verified'?'Verified retailer price found at ':'Matching product found at ')+exact.store+'. '+(exact.status==='price_verified'?'Checked '+(exact.checked_at||'just now')+'.':'The retailer page did not expose a verifiable price; check the listing for the final amount.');
       var bb=document.getElementById('buy-'+idx);
       if(bb){bb.href=exact.url;bb.innerHTML='🛒 View matching listing • '+esc(exact.store)}
     }else if(b){
-      b.textContent='No exact retailer product listing verified yet. Search retailer catalogues below.';
+      b.textContent='No exact product page verified yet. Open a retailer search link to check available listings.';
     }
     if(withPrice.length){
       p.price=withPrice[0].price;
@@ -1948,7 +1928,13 @@ function fetchLive(idx){
     }
   }).catch(function(){});
 }
-function drainLive(){while(LIVEQ.length)fetchLive(LIVEQ.shift())}
+var LIVE_BUSY=false;
+function drainLive(){
+  if(LIVE_BUSY||!LIVEQ.length)return;
+  LIVE_BUSY=true;
+  var idx=LIVEQ.shift();
+  fetchLive(idx).finally(function(){LIVE_BUSY=false;drainLive()});
+}
 
 function bestDealBar(p){
   var live=arr(p.live_prices).filter(function(s){return (s.match_type==='exact'||s.live)&&s.url}).sort(function(a,b){return (a.price==null?9e9:a.price)-(b.price==null?9e9:b.price)});
@@ -1992,7 +1978,7 @@ function trendBadge(t){
   return '<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--card-2);color:var(--dim)">● stable</span>';
 }
 function renderChart(pd){
-  if(!pd||!arr(pd.history).length)return '';
+  if(!pd||!arr(pd.history).length)return '<p class="range">No verified price history yet. ShopZen needs timestamped retailer observations before it can show a price trend.</p>';
   var W=600,H=210,PAD=34,all=arr(pd.history).concat(arr(pd.forecast));
   var min=Math.min.apply(null,all)*0.98,max=Math.max.apply(null,all)*1.02;
   if(max<=min)max=min+1;
@@ -2027,9 +2013,9 @@ function openModal(idx){
   var pd=p.price_data||{};
   document.getElementById('m-chart').innerHTML=renderChart(pd);
   var v=document.getElementById('m-verdict');
-  v.textContent=(pd.verdict==='WAIT')?'⏳ WAIT':' BUY NOW';
-  v.className='verdict '+((pd.verdict==='WAIT')?'verdict-WAIT':'verdict-BUYNOW');
-  document.getElementById('m-advice').textContent=(pd.advice||'')+(p.festival_tip?' 💡 '+p.festival_tip:'');
+  v.textContent=pd.verdict||'NOT ENOUGH DATA';
+  v.className='verdict';
+  document.getElementById('m-advice').textContent=(pd.advice||'Predictions will appear after ShopZen has collected enough verified price history.')+(p.festival_tip?' 💡 '+p.festival_tip:'');
   var rangeTxt=pd.lowest?('12-week range: '+inr(pd.lowest)+' – '+inr(pd.highest)+'  •  Predicted in 4 weeks: '+inr(pd.predicted_price)):'';
   if(arr(p.price_range).length===2){rangeTxt+='  •  Store range: ₹'+Number(numSafe(p.price_range[0])).toLocaleString('en-IN')+' – ₹'+Number(numSafe(p.price_range[1])).toLocaleString('en-IN')}
   document.getElementById('m-range').textContent=rangeTxt;
@@ -2099,7 +2085,7 @@ function productCardHTML(p){
   p=p||{};PSTORE.push(p);var idx=PSTORE.length-1;LIVEQ.push(idx);
   var best=null;
   var buyUrl=directUrl('flipkart.com',p.name);
-  var buyLabel='🛒 Search retailers';
+  var buyLabel='🛒 Search on Flipkart';
   return '<div class="product-card">'+
     '<div class="img-wrap" id="photo-'+idx+'" onclick="openModal('+idx+')">'+(p.image_url?'<img src="'+p.image_url+'" alt="'+esc(p.name)+'">':'<div style="display:flex;align-items:center;justify-content:center;height:100%;min-height:150px;color:var(--dim);font-size:12px;text-align:center;padding:12px">Verified product photo unavailable</div>')+'</div>'+
     '<div class="product-info">'+
@@ -2146,10 +2132,9 @@ function renderResponse(data){
   }
   if(data.intent==='timing'&&data.timing){
     var t=data.timing||{};
-    html+='<div class="timing-card"><div class="timing-title">⏳ BEST TIME TO BUY — '+esc(t.product||'')+'</div>'+
+    html+='<div class="timing-card"><div class="timing-title">⏳ PRICE HISTORY — '+esc(t.product||'')+'</div>'+
       '<div class="chart-box" style="margin:8px 0">'+renderChart(t.price_data||null)+'</div>'+
-      '<p class="advice"><b>'+esc(t.verdict||'')+'</b> • Now: '+(t.price_now?inr(t.price_now):'')+' → Predicted: '+(t.predicted_price?inr(t.predicted_price):'')+' ('+numSafe(t.expected_drop_pct)+'% drop)</p>'+
-      '<p class="advice">🗓️ Best window: '+esc(t.best_window||'')+'</p>'+
+      '<p class="advice"><b>'+esc(t.verdict||'Not enough verified data')+'</b></p>'+
       '<p class="range">'+esc(t.reason||'')+'</p></div>';
   }
   if(data.intent==='compare'&&(arr(data.products).length||arr(data.comparison).length)){
