@@ -4,3 +4,5 @@ groq
 openai
 python-dotenv
 requests
+httpx>=0.27,<1
+
