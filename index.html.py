@@ -13,7 +13,7 @@ from collections import OrderedDict
 from dotenv import load_dotenv
 load_dotenv()
 
-app = FastAPI(title="ShopZen AI", version="31.0")
+app = FastAPI(title="ShopZen AI", version="32.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
@@ -941,6 +941,7 @@ ABSOLUTE RULES:
 - Return up to 4 relevant products; never add unrelated products just to reach four.
 - Respect user preferences STRICTLY.
 - Never guess or invent a current price. Set price to null unless a reliable current retailer price is available.
+- Never invent ratings, review counts, retailer availability, or product specifications. Set rating to null when no verified rating source is available.
 INTENTS:
 1) "chat": {"intent":"chat","summary":"friendly answer"}
 2) "clarify": {"intent":"clarify","summary":"friendly question line","questions":[{"q":"...","options":["..."]}]}
@@ -1236,7 +1237,7 @@ def normalize_llm_data(data, cat=None, query=None):
             p["brand"] = proposed_brand if proposed_brand and proposed_brand.casefold() in name.casefold() else ""
             p["price"] = None
             p.pop("price_range", None)
-            p["rating"] = max(0, min(5, to_num(p.get("rating"), 0)))
+            p["rating"] = None  # No verified retailer-rating source is connected yet.
             p["price_trend"] = "unverified"
             clean.append(p)
             if len(clean) >= 4: break
@@ -2104,7 +2105,7 @@ function openModal(idx){
   document.getElementById('m-brand').textContent=String(p.brand||'').toUpperCase();
   document.getElementById('m-name').textContent=p.name||'';
   document.getElementById('m-price').textContent=p.price!=null?'₹'+inr(p.price):'Price unavailable';
-  document.getElementById('m-rating').textContent='★ '+numSafe(p.rating)+' / 5';
+  document.getElementById('m-rating').textContent='Retailer rating not verified';
   document.getElementById('m-reason').textContent='"'+(p.ai_reason||'')+'"';
   document.getElementById('m-links').innerHTML=bestDealBar(p);
   document.getElementById('m-stores').innerHTML=renderStorePrices(p);
@@ -2189,7 +2190,7 @@ function productCardHTML(p){
   return '<div class="product-card">'+
     '<div class="img-wrap" id="photo-'+idx+'" onclick="openModal('+idx+')">'+(p.image_url?'<img src="'+p.image_url+'" alt="'+esc(p.name)+'">':'<div style="display:flex;align-items:center;justify-content:center;height:100%;min-height:150px;color:var(--dim);font-size:12px;text-align:center;padding:12px">Verified product photo unavailable</div>')+'</div>'+
     '<div class="product-info">'+
-      '<div style="display:flex;justify-content:space-between;align-items:center"><span class="brand" id="brand-'+idx+'">'+esc(p.brand)+'</span><span style="font-size:11px;color:var(--amber);font-weight:700">★ '+numSafe(p.rating)+'</span></div>'+
+      '<div style="display:flex;justify-content:space-between;align-items:center"><span class="brand" id="brand-'+idx+'">'+esc(p.brand)+'</span><span style="font-size:10px;color:var(--dim)">Retailer rating not verified</span></div>'+
       '<div class="name" onclick="openModal('+idx+')">'+esc(p.name)+'</div>'+
       '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="price" id="price-'+idx+'">Price unavailable — checking stores…</span></div>'+
       '<div class="bestline" id="best-'+idx+'">Only retrieved retailer prices will appear here.</div>'+
@@ -2383,7 +2384,7 @@ def pick_port(preferred):
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", "0")) or pick_port(8080)
-    print("\n========== SHOPZEN AI - TRUSTED PRICE FINAL ==========")
+    print("\n========== SHOPZEN AI - VERIFIED RETAILER EDITION ==========")
     if client:
         try:
             client.chat.completions.create(model=MODELS[0], messages=[{"role": "user", "content": "READY"}], max_tokens=5)
