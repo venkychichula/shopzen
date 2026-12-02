@@ -1218,6 +1218,9 @@ def normalize_llm_data(data, cat=None, query=None):
     data["summary"] = str(data.get("summary") or "")[:800]
     if data.get("intent") == "decide" and isinstance(data.get("winner"), dict):
         data["winner"]["rating"] = None
+        data["winner"]["price"] = None
+        data["winner"].pop("price_range", None)
+        data["winner"]["image_url"] = ""
     if data.get("intent") == "search":
         products = data.get("products") or []
         if not isinstance(products, list): products = []
@@ -1249,6 +1252,8 @@ def normalize_llm_data(data, cat=None, query=None):
             # A brand label is displayed only when it is present in the product title.
             p["brand"] = proposed_brand if proposed_brand and proposed_brand.casefold() in name.casefold() else ""
             p["price"] = None
+            p["image_url"] = ""  # Images must come from a retailer product page, not AI output.
+            p["store_prices"] = []
             p.pop("price_range", None)
             p["rating"] = None  # No verified retailer-rating source is connected yet.
             p["price_trend"] = "unverified"
