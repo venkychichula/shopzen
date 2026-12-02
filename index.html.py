@@ -380,7 +380,7 @@ class _SearchAnchorParser(HTMLParser):
     def handle_endtag(self, tag):
         if tag.lower() == "a" and self.current is not None:
             item = self.current
-            item["title"] = re.sub(r"\\s+", " ", item["title"]).strip()
+            item["title"] = re.sub(r"\s+", " ", item["title"]).strip()
             if item["title"]:
                 self.results.append(item)
             self.current = None
