@@ -89,6 +89,36 @@ class ProductModalSafetyTests(unittest.TestCase):
         self.assertFalse(untrusted["live"])
         self.assertEqual(untrusted["match_type"], "search")
 
+    def test_store_result_rejects_mismatched_product_title(self):
+        mismatch = shopzen._store_result(
+            "Flipkart", "Samsung Galaxy A55 5G 8GB RAM 256GB",
+            "https://www.flipkart.com/samsung-galaxy-a55/p/itm123",
+            price=42999, live=True, match_type="exact", confidence=0.99,
+            product_title="Samsung Galaxy A35 5G 8GB RAM 256GB"
+        )
+        self.assertIsNone(mismatch["price"])
+        self.assertFalse(mismatch["live"])
+
+    def test_exact_product_without_price_remains_product_found(self):
+        result = shopzen._store_result(
+            "Flipkart", "Samsung Galaxy A55 5G",
+            "https://www.flipkart.com/samsung-galaxy-a55/p/itm123",
+            price=None, live=False, match_type="exact", confidence=0.99,
+            product_title="Samsung Galaxy A55 5G"
+        )
+        self.assertEqual(result["match_type"], "exact")
+        self.assertEqual(result["status"], "product_found_price_unavailable")
+
+    def test_store_result_rejects_non_positive_price(self):
+        result = shopzen._store_result(
+            "Flipkart", "Samsung Galaxy A55 5G",
+            "https://www.flipkart.com/samsung-galaxy-a55/p/itm123",
+            price=0, live=True, match_type="exact", confidence=0.99,
+            product_title="Samsung Galaxy A55 5G"
+        )
+        self.assertIsNone(result["price"])
+        self.assertFalse(result["live"])
+
     def test_frontend_escapes_attribute_quotes_and_ampersands(self):
         self.assertIn(".replace(/&/g,'&amp;')", self.source)
         self.assertIn(".replace(/\"/g,'&quot;')", self.source)
