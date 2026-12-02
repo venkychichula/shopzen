@@ -1,38 +1,87 @@
-# shopzen
-🛍️ ShopZen AI — An AI-powered smart shopping assistant that helps users discover, compare, and choose products through personalized recommendations, intelligent search, and a seamless shopping experience.
-# 🛒 Shopzen
+# ShopZen AI
 
-Shopzen is an online marketplace platform designed to make buying and selling simple, fast, and user-friendly.
+ShopZen is an AI-assisted shopping discovery app built with **FastAPI, Python, a single-page HTML/CSS/JavaScript frontend, and Groq's OpenAI-compatible API**.
 
----
+## What it does
 
-## ✨ Features
-- User authentication (signup/login)
-- Product listing with categories
-- Shopping cart and checkout flow
-- Admin dashboard for product management
-- Responsive design for mobile and desktop
+- Conversational product discovery and preference clarification
+- Product-category and garment relevance filtering
+- Retailer product-page discovery for supported Indian shopping sites
+- Verified price extraction from product metadata and embedded product JSON
+- Retailer-owned search links when an exact product page or price cannot be verified
+- Daily price observations collected only from verified retailer prices
+- Login, wishlist, conversation history, image search and group shopping features
 
----
+## Price-trust rules
 
-## 🛠 Tech Stack
-- **Frontend:** HTML, CSS, JavaScript (React recommended)
-- **Backend:** Node.js + Express
-- **Database:** MongoDB / PostgreSQL
-- **Deployment:** Vercel / Netlify / Heroku
+ShopZen deliberately separates three outcomes:
 
----
+1. **Price verified** — a matching retailer product page exposed a price that ShopZen could read.
+2. **Product found, price unavailable** — a matching product page was found, but no reliable price was exposed.
+3. **Search link only** — ShopZen could not verify a matching product page.
 
-## 📦 Installation
+Search-result prices are never borrowed from neighbouring products. AI-generated estimates and static catalogue values are not presented as current prices. Price history contains observed retailer prices only; predictions are not fabricated.
+
+Retailers can block automated requests, require JavaScript or session cookies, or change their page structure. Therefore, a price is not guaranteed for every retailer or every product. A retailer search link is provided when price extraction is unavailable.
+
+## Run locally
+
+Python 3.10+ is recommended.
+
 ```bash
-# Clone the repository
 git clone https://github.com/venkychichula/shopzen.git
-
-# Navigate into the project
 cd shopzen
+python -m pip install -r requirements.txt
+```
 
-# Install dependencies
-npm install
+Set the Groq API key:
 
-# Run the development server
-npm start
+**Windows PowerShell**
+```powershell
+$env:GROQ_API_KEY="your_groq_api_key"
+python index.html.py
+```
+
+**macOS / Linux**
+```bash
+export GROQ_API_KEY="your_groq_api_key"
+python index.html.py
+```
+
+The app starts Uvicorn and prints the local URL. The default local port is 8080; the `PORT` environment variable is honoured for hosted deployments.
+
+## Render deployment
+
+Configure the Render service with:
+
+- **Build command:** `pip install -r requirements.txt`
+- **Start command:** `python index.html.py`
+
+Required environment variable:
+
+- `GROQ_API_KEY`
+
+Recommended environment variables:
+
+- `SHOPZEN_APP_SECRET` — a long, random secret used to sign login tokens
+- `SHOPZEN_STORE_FILE` — path to the JSON data file
+
+For durable user data and price observations across Render restarts, attach a persistent disk and set `SHOPZEN_STORE_FILE` to a path on that disk (for example, `/var/data/agent_store.json` when the disk is mounted at `/var/data`). Without persistent storage, local JSON data can be lost when the service restarts or redeploys.
+
+## Tests
+
+Run the backend regression tests:
+
+```bash
+python -m py_compile index.html.py
+python -m unittest discover -s tests -v
+```
+
+GitHub Actions runs these checks on pushes and pull requests to `main`.
+
+## Current limitations
+
+- Retailer price availability depends on what each retailer exposes to automated requests.
+- Some product pages render price only in browser-side JavaScript or require an authenticated session.
+- Price history builds over time from repeated verified checks; it is not retroactively reconstructed.
+- Do not treat a retailer search link as a verified product page or price quote.
