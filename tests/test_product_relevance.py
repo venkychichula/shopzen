@@ -1,5 +1,9 @@
 import importlib.util
+import os
 from pathlib import Path
+
+# The app only needs a non-empty key to initialize its API client in tests.
+os.environ.setdefault("GROQ_API_KEY", "test-key")
 import unittest
 
 
