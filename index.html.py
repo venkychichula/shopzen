@@ -1237,6 +1237,15 @@ def normalize_llm_data(data, cat=None):
             if not isinstance(p, dict): continue
             name = str(p.get("name") or "").strip()[:160]
             if not name or name.lower() in seen or is_accessory_name(name, cat): continue
+
+            # Reject clearly wrong product families (for example, a laptop
+            # returned for a phone search). Keep uncertain titles rather than
+            # risking false negatives. Clothing is handled separately because
+            # its garment type (cargo, shirt, jeans, etc.) needs query context.
+            detected_cat = extract_category(name)
+            if cat and cat != "clothing" and detected_cat and detected_cat != cat:
+                continue
+
             seen.add(name.lower())
             p["name"] = name
             p["category"] = cat or ""
