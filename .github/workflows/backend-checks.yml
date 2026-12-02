@@ -18,6 +18,18 @@ jobs:
         run: pip install -r requirements.txt
       - name: Check Python syntax
         run: python -m py_compile index.html.py
+      - name: Check embedded JavaScript syntax
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          source = Path("index.html.py").read_text(encoding="utf-8")
+          match = re.search(r"<script>(.*?)</script>", source, re.S)
+          if not match:
+              raise SystemExit("Could not find the embedded frontend script")
+          Path("/tmp/shopzen-frontend.js").write_text(match.group(1), encoding="utf-8")
+          PY
+          node --check /tmp/shopzen-frontend.js
       - name: Run regression tests
         env:
           GROQ_API_KEY: test-key
