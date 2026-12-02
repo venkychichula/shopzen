@@ -87,5 +87,43 @@ class ProductRelevanceTests(unittest.TestCase):
         self.assertNotIn("HP Pavilion laptop", names)
 
 
+    def test_retailer_meta_price_is_read_in_indian_currency(self):
+        from unittest.mock import patch
+        page = """<html><head>
+        <meta content="Samsung Galaxy A55 5G" property="og:title">
+        <meta content="27999" itemprop="price">
+        </head></html>"""
+        with patch.object(shopzen, "_http_get", return_value=page):
+            details = shopzen._fetch_product_metadata("https://www.croma.com/product/a55")
+        self.assertEqual(details["title"], "Samsung Galaxy A55 5G")
+        self.assertEqual(details["price"], 27999)
+
+    def test_jsonld_offer_price_is_extracted(self):
+        from unittest.mock import patch
+        page = """<script type="application/ld+json">
+        {"@type":"Product","name":"Example Phone","offers":{"@type":"Offer","price":"18999","priceCurrency":"INR"}}
+        </script>"""
+        with patch.object(shopzen, "_http_get", return_value=page):
+            details = shopzen._fetch_product_metadata("https://www.reliancedigital.in/example")
+        self.assertEqual(details["price"], 18999)
+
+    def test_foreign_currency_price_is_not_reported_as_inr(self):
+        from unittest.mock import patch
+        page = """<script type="application/ld+json">
+        {"@type":"Product","name":"Example Product","offers":{"@type":"Offer","price":"199","priceCurrency":"USD"}}
+        </script>"""
+        with patch.object(shopzen, "_http_get", return_value=page):
+            details = shopzen._fetch_product_metadata("https://www.croma.com/example")
+        self.assertIsNone(details["price"])
+
+    def test_flipkart_scraper_does_not_borrow_search_page_price(self):
+        from unittest.mock import patch
+        search_page = '<a href="/brand-phone/p/itm123">Product</a> ₹999'
+        product_page = '<html><head><title>Brand Phone 5G</title></head><body>No structured price</body></html>'
+        with patch.object(shopzen, "_http_get", side_effect=[search_page, product_page]):
+            result = shopzen._scrape_flipkart("Brand Phone 5G")
+        self.assertIsNone(result)
+
+
 if __name__ == "__main__":
     unittest.main()
