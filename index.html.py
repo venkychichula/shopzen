@@ -162,17 +162,17 @@ def _http_get(url):
         url,
         headers={
             "User-Agent": (
-                "Mozilla/5.0 (Linux; Android 13; Pixel 7) "
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/120.0.0.0 Mobile Safari/537.36"
+                "Chrome/124.0.0.0 Safari/537.36"
             ),
             "Accept-Language": "en-IN,en;q=0.9",
-            "Accept": "text/html,application/xhtml+xml"
+            "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+            "Cache-Control": "no-cache"
         }
     )
-
-    with urllib.request.urlopen(req, timeout=6) as r:
-        return r.read().decode("utf-8", "ignore")
+    with urllib.request.urlopen(req, timeout=15) as response:
+        return response.read().decode("utf-8", "ignore")
 
 
 # ---------------------------------------------------------
@@ -616,134 +616,57 @@ def _store_result(
 
 
 # ---------------------------------------------------------
-# Flipkart live scraper
-# ---------------------------------------------------------
+def _scrape_product_search(store, name, search_url, link_pattern, base_url):
+    """Resolve several product cards, then read the price from each product page."""
+    try:
+        page = _http_get(search_url)
+        raw_links = re.findall(link_pattern, page, re.I)
+        urls = []
+        for raw in raw_links[:12]:
+            href = html.unescape(raw).replace("&amp;", "&")
+            url = urllib.parse.urljoin(base_url, href.split("?")[0])
+            if _is_allowed_retailer_url(store, url) and url not in urls:
+                urls.append(url)
+        for url in urls[:6]:
+            details = _fetch_product_metadata(url)
+            title = details.get("title") or ""
+            score = _match_confidence(name, title) if title else 0.0
+            # Reject unrelated cards and never borrow a price from a neighbouring card.
+            if not title or score < 0.35:
+                continue
+            price = details.get("price")
+            if price is None:
+                continue
+            return _store_result(
+                store, name, url, price=price, live=True,
+                match_type="exact" if score >= 0.60 else "likely",
+                confidence=score, product_title=title,
+                image_url=details.get("image_url", ""),
+                brand=details.get("brand", ""),
+                sizes=details.get("sizes", [])
+            )
+    except Exception as exc:
+        print("STORE SEARCH PRICE ERROR:", store, str(exc)[:160])
+    return None
+
 
 def _scrape_flipkart(name):
+    return _scrape_product_search(
+        "Flipkart", name,
+        "https://www.flipkart.com/search?q=" + urllib.parse.quote(name),
+        r'href=["\']([^"\']*/p/itm[^"\']*)["\']',
+        "https://www.flipkart.com"
+    )
 
-    try:
-
-        html = _http_get(
-            "https://www.flipkart.com/search?q="
-            + urllib.parse.quote(name)
-        )
-
-        m = re.search(
-            r'href="([^"]*?/p/itm[^"]*?)"',
-            html
-        )
-
-        if not m:
-            return None
-
-        url = (
-            "https://www.flipkart.com"
-            + m.group(1).split("?")[0]
-        )
-
-        # Safety check
-        if not _is_allowed_retailer_url(
-            "Flipkart",
-            url
-        ):
-            return None
-
-        pm = re.search(
-            r"₹([\d,]+)",
-            html[m.end():]
-        )
-
-        price = None
-
-        if pm:
-            price = int(
-                pm.group(1).replace(",", "")
-            )
-
-        # First search result is not guaranteed to be
-        # the exact variant, so classify it honestly.
-        confidence = 0.80
-
-        return _store_result(
-            "Flipkart",
-            name,
-            url,
-            price=price,
-            live=price is not None,
-            match_type="likely",
-            confidence=confidence
-        )
-
-    except Exception:
-        return None
-
-
-# ---------------------------------------------------------
-# Amazon live scraper
-# ---------------------------------------------------------
 
 def _scrape_amazon(name):
+    return _scrape_product_search(
+        "Amazon", name,
+        "https://www.amazon.in/s?k=" + urllib.parse.quote(name),
+        r'href=["\']([^"\']*/(?:dp|gp/product)/[A-Z0-9]{10}[^"\']*)["\']',
+        "https://www.amazon.in"
+    )
 
-    try:
-
-        html = _http_get(
-            "https://www.amazon.in/s?k="
-            + urllib.parse.quote(name)
-        )
-
-        m = re.search(
-            r'href="(/[^"]*?/dp/[A-Z0-9]{10})',
-            html
-        )
-
-        if not m:
-            return None
-
-        url = (
-            "https://www.amazon.in"
-            + m.group(1)
-        )
-
-        # Safety check
-        if not _is_allowed_retailer_url(
-            "Amazon",
-            url
-        ):
-            return None
-
-        pm = re.search(
-            r"₹([\d,]+)",
-            html[m.end():]
-        )
-
-        price = None
-
-        if pm:
-            price = int(
-                pm.group(1).replace(",", "")
-            )
-
-        # Search result found, but variant matching
-        # is not guaranteed by this lightweight scraper.
-        confidence = 0.80
-
-        return _store_result(
-            "Amazon",
-            name,
-            url,
-            price=price,
-            live=price is not None,
-            match_type="likely",
-            confidence=confidence
-        )
-
-    except Exception:
-        return None
-
-
-# ---------------------------------------------------------
-# Individual retailer engine
-# ---------------------------------------------------------
 
 def _live_store(store, name):
     if store == "Amazon":
