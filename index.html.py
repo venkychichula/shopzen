@@ -1223,7 +1223,30 @@ def is_accessory_name(name, cat=None):
     }
     return any(term in n for term in accessory_terms.get(cat, []))
 
-def normalize_llm_data(data, cat=None):
+def extract_garment_type(text):
+    """Return an explicit garment family from a query or product title."""
+    n = " " + _normalize_product_text(text) + " "
+    garment_terms = [
+        ("cargo", ["cargo", "cargo pant", "cargo pants", "cargo trouser", "cargo trousers"]),
+        ("jeans", ["jean", "jeans", "denim pant", "denim jeans"]),
+        ("trousers", ["trouser", "trousers", "formal pant", "formal pants", "chino", "chinos"]),
+        ("shirt", ["shirt", "shirts", "formal shirt", "casual shirt"]),
+        ("tshirt", ["tshirt", "t shirt", "tee", "tees"]),
+        ("hoodie", ["hoodie", "hoodies", "sweatshirt", "sweatshirts"]),
+        ("jacket", ["jacket", "jackets", "coat", "coats"]),
+        ("dress", ["dress", "dresses", "gown", "gowns"]),
+        ("kurta", ["kurta", "kurtas"]),
+        ("shorts", ["short", "shorts"])
+    ]
+    for garment, terms in garment_terms:
+        if any(" " + term + " " in n for term in terms):
+            return garment
+    # Generic pants is intentionally weaker than a specific trouser type.
+    if " pants " in n or n.strip() == "pant":
+        return "pants"
+    return None
+
+def normalize_llm_data(data, cat=None, query=None):
     if not isinstance(data, dict): data = {}
     intent = data.get("intent")
     if intent not in ALLOWED_INTENTS:
@@ -1244,6 +1267,13 @@ def normalize_llm_data(data, cat=None):
             # its garment type (cargo, shirt, jeans, etc.) needs query context.
             detected_cat = extract_category(name)
             if cat and cat != "clothing" and detected_cat and detected_cat != cat:
+                continue
+
+            # For clothing, enforce the garment explicitly requested by the
+            # user. Do not guess when either side lacks a clear garment label.
+            requested_garment = extract_garment_type(query or "")
+            detected_garment = extract_garment_type(name)
+            if cat == "clothing" and requested_garment and detected_garment and detected_garment != requested_garment:
                 continue
 
             seen.add(name.lower())
@@ -1483,7 +1513,7 @@ async def chat(req: ChatReq, request: Request, authorization: str = Header(defau
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]; messages.extend(history[-10:]); messages.append({"role": "user", "content": user_content})
     try:
         raw, model = call_llm(messages)
-        data = normalize_llm_data(json.loads(raw), current_cat or extract_category(effective))
+        data = normalize_llm_data(json.loads(raw), current_cat or extract_category(effective), query=effective)
         if personalized: data["personalized"] = True
         if data.get("intent") == "search" and data.get("products"):
             for p in data["products"]:
