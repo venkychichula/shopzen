@@ -1,8 +1,7 @@
 # =====================================================================
-# SHOPZEN AI - TRUSTED PRICE FINAL
-# ✔ Real-Price Knowledge Engine (accurate Indian street prices)
-# ✔ LIVE store fetch overrides → exact current price
-# ✔ Friendly Q&A, one exact buy link, all features
+# SHOPZEN AI - VERIFIED RETAILER SHOPPING ASSISTANT
+# Product relevance, retailer-owned links and verified live-price extraction
+# Prices and history are shown only when supported by retailer observations
 # =====================================================================
 from fastapi import FastAPI, Response, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -70,7 +69,7 @@ def verify_token(tok):
     except Exception:
         return None
 
-# --------------- REAL-PRICE KNOWLEDGE ENGINE (true street prices) ---------------
+# --------------- VERIFIED RETAILER PRICE ENGINE ---------------
 # Static catalogue prices are intentionally not used as current-price evidence.
 
 # ------------------- RETAILER ENGINE V2 -------------------
@@ -1820,7 +1819,7 @@ button.send:disabled{opacity:.5;cursor:not-allowed}
 <button class="modal-close" onclick="closeAbout()">✕</button>
 <div style="display:flex;align-items:center;gap:10px;font-weight:900;font-size:18px"><svg width="28" height="28"><use href="#logo"/></svg> ShopZen AI</div>
 <div class="hero-cap grad" style="margin:6px 0 10px">Your Intent. Our Intelligence.</div>
-<p style="color:var(--dim);font-size:13px;margin-bottom:16px;line-height:1.6">A friendly AI shopkeeper with a Real-Price Knowledge Engine: accurate Indian street prices, live store verification, and one exact buy link.</p>
+<p style="color:var(--dim);font-size:13px;margin-bottom:16px;line-height:1.6">A shopping assistant that checks retailer product pages, distinguishes exact matches from search links, and records only verified prices.</p>
 <div class="about-grid">
 <div class="about-card"><b>💯 Trusted Prices</b><span>Live retailer prices appear only when a matching product page exposes a verifiable amount.</span></div>
 <div class="about-card"><b>🗣️ Conversational Discovery</b><span>Budget → brand → colour/who → exact match.</span></div>
@@ -2100,7 +2099,7 @@ function openModal(idx){
   v.textContent=pd.verdict||'NOT ENOUGH DATA';
   v.className='verdict';
   document.getElementById('m-advice').textContent=(pd.advice||'Predictions will appear after ShopZen has collected enough verified price history.')+(p.festival_tip?' 💡 '+p.festival_tip:'');
-  var rangeTxt=pd.lowest?('12-week range: '+inr(pd.lowest)+' – '+inr(pd.highest)+'  •  Predicted in 4 weeks: '+inr(pd.predicted_price)):'';
+  var rangeTxt=pd.lowest?('Observed retailer range: '+inr(pd.lowest)+' – '+inr(pd.highest)+' • '+arr(pd.history).length+' recorded date(s)'):'';
   if(arr(p.price_range).length===2){rangeTxt+='  •  Store range: ₹'+Number(numSafe(p.price_range[0])).toLocaleString('en-IN')+' – ₹'+Number(numSafe(p.price_range[1])).toLocaleString('en-IN')}
   document.getElementById('m-range').textContent=rangeTxt;
   document.getElementById('m-specs').innerHTML=p.specs?Object.keys(p.specs).map(function(k){return '<span class="spec">'+esc(k)+': <b>'+esc(p.specs[k])+'</b></span>'}).join(''):'';
