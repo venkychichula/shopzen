@@ -171,7 +171,7 @@ def _http_get(url):
             "Cache-Control": "no-cache"
         }
     )
-    with urllib.request.urlopen(req, timeout=15) as response:
+    with urllib.request.urlopen(req, timeout=12) as response:
         return response.read().decode("utf-8", "ignore")
 
 
@@ -365,7 +365,8 @@ def _resolve_exact(domain, name):
             details = _fetch_product_metadata(target)
             actual_title = details.get("title") or result_title
             if _match_confidence(name, actual_title) >= 0.35:
-                return target
+                # Reuse the metadata already fetched for this product page.
+                return {"url": target, "details": details, "result_title": result_title}
         return None
     except Exception as exc:
         print("RETAILER SEARCH ERROR:", domain, str(exc)[:160])
@@ -677,17 +678,18 @@ def _live_store(store, name):
         if result and result.get("price") is not None: return result
     domain = STORE_DOMAINS.get(store)
     if not domain: return _store_result(store, name, direct_url(store, name))
-    candidate_url = _resolve_exact(domain, name)
-    if candidate_url and _is_allowed_retailer_url(store, candidate_url):
-        details = _fetch_product_metadata(candidate_url)
-        actual_title = details.get("title") or ""
+    candidate = _resolve_exact(domain, name)
+    if candidate:
+        candidate_url = candidate["url"]
+        details = candidate["details"]
+        actual_title = details.get("title") or candidate.get("result_title", "")
         score = _match_confidence(name, actual_title) if actual_title else 0.0
-        if not actual_title or score >= 0.35:
+        if _is_allowed_retailer_url(store, candidate_url) and score >= 0.35:
             price = details.get("price")
             return _store_result(
                 store, name, candidate_url, price=price, live=price is not None,
-                match_type="exact" if actual_title else "likely",
-                confidence=max(0.5, score), product_title=actual_title,
+                match_type="exact" if score >= 0.60 else "likely",
+                confidence=score, product_title=actual_title,
                 image_url=details.get("image_url", ""), brand=details.get("brand", ""),
                 sizes=details.get("sizes", [])
             )
@@ -700,8 +702,10 @@ def fetch_live_prices(name):
     if extract_category(name) == "clothing":
         key = "fashion:" + _normalize_product_text(name)
         cached = LIVE_CACHE.get(key)
-        if cached and time.time() - cached["ts"] < 300:
-            return cached["results"]
+        if cached:
+            cache_ttl = 300 if any(x.get("live") and x.get("price") is not None for x in cached["results"]) else 30
+            if time.time() - cached["ts"] < cache_ttl:
+                return cached["results"]
         results = []
         stores = ["Myntra", "AJIO", "H&M", "Zara", "Levi's", "Amazon", "Flipkart"]
         def search_fashion_store(store):
@@ -722,14 +726,16 @@ def fetch_live_prices(name):
         try:
             with concurrent.futures.ThreadPoolExecutor(max_workers=7) as ex:
                 futures = [ex.submit(search_fashion_store, store) for store in stores]
-                for future in concurrent.futures.as_completed(futures, timeout=18):
+                for future in concurrent.futures.as_completed(futures, timeout=35):
                     try:
                         result = future.result()
                         if result: results.append(result)
-                    except Exception:
-                        pass
-        except Exception:
-            pass
+                    except Exception as exc:
+                        print("FASHION STORE TASK ERROR:", str(exc)[:160])
+        except concurrent.futures.TimeoutError:
+            print("FASHION PRICE LOOKUP: retailer batch exceeded 35 seconds")
+        except Exception as exc:
+            print("FASHION PRICE LOOKUP ERROR:", str(exc)[:160])
         order = {store: i for i, store in enumerate(stores)}
         results.sort(key=lambda x: order.get(x["store"], 99))
         LIVE_CACHE[key] = {"ts": time.time(), "results": results}
@@ -745,15 +751,17 @@ def fetch_live_prices(name):
     # 5-minute cache
     c = LIVE_CACHE.get(key)
 
-    if c and now - c["ts"] < 300:
-        return c["results"]
+    if c:
+        cache_ttl = 300 if any(x.get("live") and x.get("price") is not None for x in c["results"]) else 30
+        if now - c["ts"] < cache_ttl:
+            return c["results"]
 
     results = []
 
     try:
 
         with concurrent.futures.ThreadPoolExecutor(
-            max_workers=7
+            max_workers=len(STORE_LIST)
         ) as ex:
 
             futs = [
@@ -767,7 +775,7 @@ def fetch_live_prices(name):
 
             for f in concurrent.futures.as_completed(
                 futs,
-                timeout=14
+                timeout=35
             ):
 
                 try:
@@ -777,11 +785,13 @@ def fetch_live_prices(name):
                     if result:
                         results.append(result)
 
-                except Exception:
-                    pass
+                except Exception as exc:
+                    print("STORE PRICE TASK ERROR:", str(exc)[:160])
 
-    except Exception:
-        pass
+    except concurrent.futures.TimeoutError:
+        print("STORE PRICE LOOKUP: retailer batch exceeded 35 seconds")
+    except Exception as exc:
+        print("STORE PRICE LOOKUP ERROR:", str(exc)[:160])
 
     # Preserve the original retailer order
     order = {
