@@ -951,7 +951,7 @@ INTENTS:
 4) "decide": {"intent":"decide","summary":"verdict","winner":{...same as product...},"runner_up":""}
 5) "timing": {"intent":"timing","summary":"explain that verified price history is unavailable","timing":{"product":"m","verdict":"NOT ENOUGH VERIFIED DATA","reason":"why"}}
 6) "compare": {"intent":"compare","summary":"s","products":["A","B"],"comparison":[{"feature":"Price","values":["100","200"]}]}
-7) "review": {"intent":"review","summary":"s","trust_score":80,"fake_pct":10,"reviews":[{"text":"review","verified":true,"rating":4}]}
+7) "review": {"intent":"review","summary":"review evidence unavailable until a retailer review source is connected","trust_score":null,"fake_pct":null,"reviews":[]}
 8) "negotiate": {"intent":"negotiate","summary":"s","original_price":5000,"final_price":4500,"script":["AI: Hi","Seller: Yes"]}
 """
 
@@ -1251,7 +1251,10 @@ def normalize_llm_data(data, cat=None, query=None):
         if not isinstance(data.get("products"), list): data["products"] = []
         if not isinstance(data.get("comparison"), list): data["comparison"] = []
     if data.get("intent") == "review":
-        if not isinstance(data.get("reviews"), list): data["reviews"] = []
+        data["trust_score"] = None
+        data["fake_pct"] = None
+        data["reviews"] = []
+        data["summary"] = "ShopZen does not currently retrieve verified retailer reviews, so I won't invent review quotes or fake-review scores."
     return data
 
 class ChatReq(BaseModel): message: str; user_id: str = "demo"
@@ -2249,19 +2252,10 @@ function renderResponse(data){
     html+='</table>';
   }
   if(data.intent==='review'){
-    html+='<div class="panel"><h4>Trust Score: '+numSafe(data.trust_score)+'/100 | Fake Probability: '+numSafe(data.fake_pct)+'%</h4>';
-    arr(data.reviews).forEach(function(r){r=r||{};
-      html+='<div style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--border);font-size:13px">'+
-        '<span style="color:var(--amber);font-size:12px">'+stars(r.rating)+'</span>'+
-        '<p style="margin:6px 0">"'+esc(r.text)+'"</p>'+
-        (r.verified?'<span style="color:var(--green);font-size:10px;font-weight:700">✓ Verified Purchase</span>':'')+
-        '</div>';
-    });
-    html+='</div>';
+    html+='<div class="panel"><h4>Retailer review data unavailable</h4><p>ShopZen is not connected to a verified review feed yet. I won't make up review quotes, trust scores or fake-review percentages. Open the retailer listing to read current customer reviews.</p></div>';
   }
   if(data.intent==='negotiate'){
-    html+='<div class="panel"><h4>Negotiation Successful!</h4><p>Original: <s>'+inr(data.original_price)+'</s></p>'+
-      '<div style="font-size:22px;font-weight:800;color:var(--green);margin:8px 0">Final: '+inr(data.final_price)+'</div>'+
+    html+='<div class="panel"><h4>Suggested negotiation script</h4><p>ShopZen has not contacted the seller or agreed a price. Use this as a draft only.</p>'+
       '<div style="background:var(--card-2);padding:12px;border-radius:12px;font-size:13px;margin-top:10px">';
     arr(data.script).forEach(function(s){var parts=String(s).split(':');html+='<p style="margin-bottom:6px"><b>'+esc(parts[0])+':</b>'+esc(parts.slice(1).join(':'))+'</p>'});
     html+='</div></div>';
