@@ -1440,7 +1440,7 @@ async def chat(req: ChatReq, request: Request, authorization: str = Header(defau
         st["step"] += 1
         if not skipped and st["step"] < len(st["qs"]):
             return {"intent": "clarify", "summary": FRIENDLY_NEXT.get(cur["key"], "Perfect! 😊") + " Now tell me:", "questions": [st["qs"][st["step"]]]}
-        a=st["answers"];cat=st["cat"];parts=["best",cat]
+        a=st["answers"];cat=st["cat"];parts=[st.get("original_query",""),"best",cat]
         for key,value in a.items():
             if value and "Any " not in value and "No preference" not in value:parts.append(str(value))
         effective=" ".join(parts)+" suitable models"
@@ -1459,7 +1459,7 @@ async def chat(req: ChatReq, request: Request, authorization: str = Header(defau
         if current_cat and not ASKED.get(uid) and is_broad_product_request(msg_text,current_cat):
             qs=clarify_questions(current_cat,msg_text)
             if qs:
-                CLARIFY_STATE[uid]={"cat":current_cat,"qs":qs,"step":0,"answers":{}}
+                CLARIFY_STATE[uid]={"cat":current_cat,"qs":qs,"step":0,"answers":{},"original_query":msg_text}
                 return {"intent":"clarify","summary":"Let's narrow down the right "+current_cat+" for you. I'll only ask what's useful for this product 😊","questions":[qs[0]]}
             ASKED[uid]=True
         effective = last_query + ", " + msg_text if (last_query and is_fragment(msg_text)) else msg_text
