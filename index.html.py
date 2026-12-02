@@ -12,6 +12,7 @@ import urllib.parse, urllib.request, concurrent.futures, html
 from datetime import datetime, timedelta
 from collections import OrderedDict
 from dotenv import load_dotenv
+from services.intent_engine import extract_requirements, merge_requirements, missing_requirements
 load_dotenv()
 
 app = FastAPI(title="ShopZen AI", version="31.0")
@@ -28,6 +29,7 @@ VISION_MODEL = os.getenv("SHOPZEN_VISION_MODEL", "qwen/qwen3.8-27b")
 STORE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_store.json")
 USERS, FEEDBACK, SEARCH_HISTORY, CONVERSATIONS, ROOMS, WISHLISTS = {}, [], {}, {}, {}, {}
 LAST_ACTIVE, RATE_BUCKETS, ASKED, CLARIFY_STATE = {}, {}, {}, {}
+INTENT_PROFILES = {}  # Explicit shopping requirements retained per user session.
 SESSION_TTL = 60 * 60 * 24 * 7
 CHAT_COUNT = 0
 CACHE = OrderedDict(); CACHE_MAX = 100
@@ -1306,7 +1308,7 @@ def guest(request: Request):
 @app.post("/reset")
 def reset(req: ResetReq, authorization: str = Header(default="")):
     uid = require_user(authorization, req.user_id)
-    HISTORY.pop(uid, None); LAST_QUERY.pop(uid, None); CONVERSATIONS.pop(uid, None); ASKED.pop(uid, None); CLARIFY_STATE.pop(uid, None)
+    HISTORY.pop(uid, None); LAST_QUERY.pop(uid, None); CONVERSATIONS.pop(uid, None); ASKED.pop(uid, None); CLARIFY_STATE.pop(uid, None); INTENT_PROFILES.pop(uid, None)
     save_store(); return {"ok": True}
 
 @app.get("/history")
@@ -1454,6 +1456,7 @@ async def chat(req: ChatReq, request: Request, authorization: str = Header(defau
             history = HISTORY[uid] = []
             ASKED[uid] = False
             CLARIFY_STATE.pop(uid, None)
+            INTENT_PROFILES.pop(uid, None)
         elif current_cat and last_cat and current_cat != last_cat:
             history = HISTORY[uid] = []; ASKED[uid] = False
         if current_cat and not ASKED.get(uid) and is_broad_product_request(msg_text,current_cat):
@@ -1464,11 +1467,23 @@ async def chat(req: ChatReq, request: Request, authorization: str = Header(defau
             ASKED[uid]=True
         effective = last_query + ", " + msg_text if (last_query and is_fragment(msg_text)) else msg_text
 
+    # Keep only requirements the shopper explicitly stated. Follow-up answers such as
+    # a budget or usage preference enrich the same profile instead of replacing it.
+    extracted_requirements = extract_requirements(msg_text)
+    intent_profile = merge_requirements(INTENT_PROFILES.get(uid), extracted_requirements)
+    if intent_profile:
+        INTENT_PROFILES[uid] = intent_profile
+
     LAST_QUERY[uid] = effective
     ck = (uid, effective)
     if ck in CACHE: return CACHE[ck]
 
     user_content = effective
+    if intent_profile:
+        # This is factual context, not a guessed recommendation or a synthetic budget.
+        profile_context = {k: v for k, v in intent_profile.items() if k != "raw_request" and v not in (None, [], "")}
+        missing = missing_requirements(intent_profile)
+        user_content += "\n(Structured shopper requirements extracted from explicit messages: " + json.dumps(profile_context, ensure_ascii=False) + ". Missing useful details: " + json.dumps(missing) + ". Preserve these constraints; do not invent missing values or ask again for information already supplied.)"
     if personalized:
         user_content += "\n(User answered in chat: " + json.dumps(prefs) + "). Respect brand/colour/who/budget STRICTLY. First product MUST be the single best exact match for THIS user."
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]; messages.extend(history[-10:]); messages.append({"role": "user", "content": user_content})
