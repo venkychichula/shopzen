@@ -124,6 +124,17 @@ class ProductModalSafetyTests(unittest.TestCase):
         self.assertIn(".replace(/\"/g,'&quot;')", self.source)
         self.assertIn(".replace(/'/g,'&#39;')", self.source)
 
+    def test_new_category_cancels_pending_clarification(self):
+        self.assertIn("current_cat != st.get(\"cat\")", self.source)
+        self.assertIn("CLARIFY_STATE.pop(uid, None)", self.source)
+
+    def test_ai_errors_are_not_exposed_to_end_users(self):
+        self.assertIn("I couldn't complete that request right now", self.source)
+        self.assertNotIn('summary": f"⚠️ AI issue:', self.source)
+
+    def test_app_can_start_without_an_ai_api_key(self):
+        self.assertIn("if GROQ_API_KEY else None", self.source)
+
     def test_modal_has_non_broken_image_fallback(self):
         self.assertIn('id="m-img-fallback"', self.source)
         self.assertIn("function setModalImage(url,alt)", self.source)
