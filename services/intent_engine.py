@@ -73,7 +73,7 @@ def extract_budget(text: str) -> dict[str, int | None]:
     if re.search(r"\b(?:around|approximately|approx|about)\b", t):
         return {"budget_min": round(amount * 0.9), "budget_max": round(amount * 1.1)}
     # A currency-prefixed amount is a stated budget; a bare number is ambiguous.
-    if re.search(r"(?:₹|\brs\.?\s*|\binr\s*)", t):
+    if re.search(r"(?:₹|\brs\.?\s*|\binr\s*|\bbudget\b)", t):
         return {"budget_min": None, "budget_max": amount}
     return {"budget_min": None, "budget_max": None}
 
