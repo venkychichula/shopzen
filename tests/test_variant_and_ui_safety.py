@@ -29,6 +29,12 @@ class ExactVariantMatchingTests(unittest.TestCase):
         title = "Samsung Galaxy A55 5G 8GB RAM 128GB"
         self.assertEqual(shopzen._retailer_match_confidence(query, title), 0.0)
 
+    def test_spaced_units_normalize_to_same_variant_tokens(self):
+        self.assertEqual(
+            shopzen._product_tokens("Phone 8 GB RAM 256 GB"),
+            shopzen._product_tokens("Phone 8GB RAM 256GB"),
+        )
+
     def test_wrong_model_variant_is_rejected(self):
         self.assertEqual(
             shopzen._retailer_match_confidence("Samsung Galaxy A55 5G", "Samsung Galaxy A55 Pro 5G"),
@@ -62,6 +68,31 @@ class ProductModalSafetyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source = (ROOT / "index.html.py").read_text(encoding="utf-8")
+
+    def test_store_result_never_verifies_non_exact_or_untrusted_prices(self):
+        search_only = shopzen._store_result(
+            "Flipkart", "Phone", "https://www.flipkart.com/search?q=Phone",
+            price=10000, live=True, match_type="search", confidence=1.0,
+            product_title="Phone"
+        )
+        self.assertIsNone(search_only["price"])
+        self.assertFalse(search_only["live"])
+        self.assertNotEqual(search_only["status"], "price_verified")
+
+    def test_store_result_requires_retailer_owned_product_url(self):
+        untrusted = shopzen._store_result(
+            "Flipkart", "Phone", "https://example.com/product",
+            price=10000, live=True, match_type="exact", confidence=0.99,
+            product_title="Phone"
+        )
+        self.assertIsNone(untrusted["price"])
+        self.assertFalse(untrusted["live"])
+        self.assertEqual(untrusted["match_type"], "search")
+
+    def test_frontend_escapes_attribute_quotes_and_ampersands(self):
+        self.assertIn(".replace(/&/g,'&amp;')", self.source)
+        self.assertIn(".replace(/\"/g,'&quot;')", self.source)
+        self.assertIn(".replace(/'/g,'&#39;')", self.source)
 
     def test_modal_has_non_broken_image_fallback(self):
         self.assertIn('id="m-img-fallback"', self.source)
