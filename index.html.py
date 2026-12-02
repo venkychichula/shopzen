@@ -410,7 +410,7 @@ def _unwrap_search_result_url(raw_url):
     return urllib.parse.unquote(html.unescape(target or raw_url))
 
 
-def _search_engine_results(query):
+def _search_engine_results(query, expected_domain=None):
     """Try independent HTML search providers and parse their organic links."""
     providers = (
         "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote_plus(query),
@@ -426,10 +426,13 @@ def _search_engine_results(query):
                 target = _unwrap_search_result_url(item["url"])
                 if target.startswith(("http://", "https://")):
                     parsed.append((target, item["title"]))
-            # Do not stop on a provider's navigation links alone.
-            if any(urllib.parse.urlparse(url).hostname not in (
-                "duckduckgo.com", "www.duckduckgo.com", "bing.com", "www.bing.com"
-            ) for url, _ in parsed):
+            if expected_domain:
+                parsed = [
+                    (url, title) for url, title in parsed
+                    if (urllib.parse.urlparse(url).hostname or "").lower() == expected_domain
+                    or (urllib.parse.urlparse(url).hostname or "").lower().endswith("." + expected_domain)
+                ]
+            if parsed:
                 return parsed
         except Exception as exc:
             print("SEARCH PROVIDER ERROR:", urllib.parse.urlparse(search_url).netloc, str(exc)[:120])
@@ -442,7 +445,7 @@ def _resolve_exact(domain, name):
     if not store:
         return None
     try:
-        results = _search_engine_results("site:" + domain + " " + name)
+        results = _search_engine_results("site:" + domain + " " + name, domain)
         candidates = []
         for target, result_title in results[:30]:
             if not _is_allowed_retailer_url(store, target):
@@ -704,7 +707,7 @@ def _fashion_candidate_matches(query, title):
 def _discover_fashion_listing(store, query):
     domain = STORE_DOMAINS[store]
     try:
-        results = _search_engine_results("site:" + domain + " " + query)
+        results = _search_engine_results("site:" + domain + " " + query, domain)
         for target, title in results[:20]:
             if not _is_allowed_retailer_url(store, target):
                 continue
