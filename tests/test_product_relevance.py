@@ -176,6 +176,19 @@ class ProductRelevanceTests(unittest.TestCase):
             if previous is not None:
                 shopzen.PRICE_OBSERVATIONS[key] = previous
 
+    def test_review_intent_does_not_return_fabricated_scores_or_quotes(self):
+        result = shopzen.normalize_llm_data({
+            "intent": "review",
+            "summary": "I found reviews",
+            "trust_score": 98,
+            "fake_pct": 1,
+            "reviews": [{"text": "Amazing product", "verified": True, "rating": 5}],
+        })
+        self.assertIsNone(result["trust_score"])
+        self.assertIsNone(result["fake_pct"])
+        self.assertEqual(result["reviews"], [])
+        self.assertIn("does not currently retrieve verified retailer reviews", result["summary"])
+
     def test_synthetic_price_history_generator_is_removed(self):
         self.assertFalse(hasattr(shopzen, "build_price_data"))
 
