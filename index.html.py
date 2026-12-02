@@ -149,6 +149,8 @@ def _normalize_product_text(text):
 
 def _product_tokens(text):
     normalized = _normalize_product_text(text)
+    # Treat "8 GB" and "8GB" as the same variant token.
+    normalized = re.sub(r"\\b(\\d+)\\s+(gb|tb)\\b", r"\\1\\2", normalized)
 
     # Ignore very generic shopping words
     stop_words = {
