@@ -216,9 +216,18 @@ def _retailer_match_confidence(query, candidate):
     if q_models and not q_models.issubset(c_models):
         return 0.0
 
+    # Missing variant details are not proof of an exact match.
+    q_ram = re.search(r"\b(\d{1,2})\s*gb\s*(?:ram|memory)\b|\b(?:ram|memory)\s*(\d{1,2})\s*gb\b", q)
+    c_ram = re.search(r"\b(\d{1,2})\s*gb\s*(?:ram|memory)\b|\b(?:ram|memory)\s*(\d{1,2})\s*gb\b", c)
+    if q_ram:
+        requested_ram = next((x for x in q_ram.groups() if x), None)
+        candidate_ram = next((x for x in c_ram.groups() if x), None) if c_ram else None
+        if not candidate_ram or candidate_ram != requested_ram:
+            return 0.0
+
     q_storage = set(re.findall(r"\b(\d{2,4})\s?(gb|tb)\b", q))
     c_storage = set(re.findall(r"\b(\d{2,4})\s?(gb|tb)\b", c))
-    if q_storage and c_storage and q_storage.isdisjoint(c_storage):
+    if q_storage and not q_storage.issubset(c_storage):
         return 0.0
 
     variants = {"pro", "plus", "ultra", "max", "mini", "lite", "fe", "neo", "se", "fold", "flip"}
@@ -1207,6 +1216,8 @@ def normalize_llm_data(data, cat=None, query=None):
     if intent not in ALLOWED_INTENTS:
         raise ValueError("AI returned an invalid response intent. Expected a valid ShopZen response.")
     data["summary"] = str(data.get("summary") or "")[:800]
+    if data.get("intent") == "decide" and isinstance(data.get("winner"), dict):
+        data["winner"]["rating"] = None
     if data.get("intent") == "search":
         products = data.get("products") or []
         if not isinstance(products, list): products = []
@@ -1649,7 +1660,9 @@ button.send:disabled{opacity:.5;cursor:not-allowed}
 .modal.small{max-width:480px}
 .modal-close{position:absolute;top:14px;right:14px;background:var(--card-2);border:1px solid var(--border);color:var(--dim);width:32px;height:32px;border-radius:10px;cursor:pointer;font-size:14px}
 .modal-head{display:flex;gap:18px;align-items:flex-start}
+.modal-img-wrap{width:150px;height:120px;flex:0 0 150px;position:relative;border-radius:14px;overflow:hidden;background:var(--skel1)}
 .modal-img{width:150px;height:120px;object-fit:cover;border-radius:14px;background:var(--skel1)}
+.modal-img-fallback{display:none;width:100%;height:100%;align-items:center;justify-content:center;text-align:center;padding:12px;box-sizing:border-box;color:var(--dim);font-size:11px}
 .modal-price{font-size:24px;font-weight:800;margin:4px 0}
 .modal-reason{color:var(--dim);font-size:13px;font-style:italic;margin:12px 0}
 .shop-links{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
@@ -1804,9 +1817,9 @@ button.send:disabled{opacity:.5;cursor:not-allowed}
 
 <div id="overlay" class="overlay hidden" onclick="closeModal()"><div class="modal" onclick="event.stopPropagation()">
 <button class="modal-close" onclick="closeModal()">✕</button>
-<div class="modal-head"><img id="m-img" class="modal-img"><div>
+<div class="modal-head"><div class="modal-img-wrap"><img id="m-img" class="modal-img" alt=""><div id="m-img-fallback" class="modal-img-fallback">Verified product photo unavailable</div></div><div>
 <div id="m-brand" class="brand"></div><h2 id="m-name" style="font-size:18px"></h2>
-<div id="m-price" class="modal-price"></div><div id="m-rating" style="color:var(--amber);font-size:12px"></div>
+<div id="m-price" class="modal-price"></div><div id="m-rating" style="color:var(--dim);font-size:12px">Retailer rating not verified</div>
 </div></div>
 <p id="m-reason" class="modal-reason"></p>
 <div id="m-links" class="shop-links"></div>
@@ -1978,7 +1991,7 @@ function joinRoomUI(code){ROOM.code=code;ROOM.joined=true;ROOM.lastTs=0;document
 function pollGroup(){if(!ROOM.joined)return;apiFetch('/room/messages?code='+ROOM.code+'&since='+ROOM.lastTs).then(function(r){return r.json()}).then(function(d){d.messages.forEach(function(m){if(m.ts>ROOM.lastTs)ROOM.lastTs=m.ts;var el=document.getElementById('g-msgs');var div=document.createElement('div');div.className='g-msg'+(String(m.user).indexOf('ShopZen')===0?' g-ai':'');div.innerHTML='<div class="g-user">'+esc(m.user)+'</div>'+esc(m.text);el.appendChild(div);el.scrollTop=el.scrollHeight})})}
 function sendGroup(){var t=document.getElementById('g-text').value.trim();if(!t||!ROOM.joined)return;apiFetch('/room/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:ROOM.code,user:UID,text:t})});document.getElementById('g-text').value=''}
 function copyRoom(){if(!ROOM.code)return toast('Create or join a room first');navigator.clipboard.writeText('Join my ShopZen AI group chat! Room code: '+ROOM.code).then(function(){toast('Invite copied!')})}
-function shareToGroup(){var p=window._modalProduct;if(!p)return;if(!ROOM.joined){toast('Open 👥 Group Chat & join a room first');openGroup();return}apiFetch('/room/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:ROOM.code,user:UID,text:'🛍️ '+p.name+' ≈ '+inr(p.price)+' (★'+p.rating+') — '+(p.ai_reason||'')})}).then(function(){toast('Shared to group 👥')})}
+function shareToGroup(){var p=window._modalProduct;if(!p)return;if(!ROOM.joined){toast('Open 👥 Group Chat & join a room first');openGroup();return}apiFetch('/room/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:ROOM.code,user:UID,text:'🛍️ '+p.name+' — '+(p.price!=null?'verified retailer price '+inr(p.price):'price not verified')+' — '+(p.ai_reason||'')})}).then(function(){toast('Shared to group 👥')})}
 
 function fetchLive(idx){
   var p=PSTORE[idx];if(!p)return Promise.resolve();
@@ -1987,31 +2000,42 @@ function fetchLive(idx){
   return apiFetch('/liveprices?name='+encodeURIComponent(p.name)).then(function(r){return r.json()}).then(function(d){
     var live=arr(d.results);
     p.live_prices=live;
-    var exact=live.find(function(s){return s.match_type==='exact'&&s.url});
-    var withPrice=live.filter(function(s){return s.status==='price_verified'&&s.live===true&&s.price!=null&&s.url}).sort(function(a,b){return a.price-b.price});
+    var withPrice=live.filter(function(s){
+      return s.match_type==='exact'&&s.status==='price_verified'&&s.live===true&&
+        s.price!=null&&s.url&&s.product_title;
+    }).sort(function(a,b){return a.price-b.price});
+    var exact=withPrice[0]||live.find(function(s){
+      return s.match_type==='exact'&&s.url&&s.product_title;
+    });
     var pe=document.getElementById('price-'+idx);
     var b=document.getElementById('best-'+idx);
     if(exact){
       if(exact.image_url){
         p.image_url=exact.image_url;
         var photo=document.getElementById('photo-'+idx);
-        if(photo)photo.innerHTML='<img src="'+esc(exact.image_url)+'" alt="'+esc(exact.product_title||p.name)+'" loading="lazy">';
-        if(MODAL_IDX===idx)document.getElementById('m-img').src=exact.image_url;
+        if(photo)photo.innerHTML='<img src="'+esc(exact.image_url)+'" alt="'+esc(exact.product_title||p.name)+'" loading="lazy" onerror="imageFallback(this)">';
+        if(MODAL_IDX===idx)setModalImage(exact.image_url, exact.product_title||p.name);
       }
       p.brand=exact.brand||'';
       var brandEl=document.getElementById('brand-'+idx);
       if(brandEl)brandEl.textContent=p.brand;
       if(MODAL_IDX===idx)document.getElementById('m-brand').textContent=p.brand.toUpperCase();
-      if(b)b.textContent=(exact.status==='price_verified'?'Verified retailer price found at ':'Matching product found at ')+exact.store+'. '+(exact.status==='price_verified'?'Checked '+(exact.checked_at||'just now')+'.':'The retailer page did not expose a verifiable price; check the listing for the final amount.');
+      if(b)b.textContent=(exact.status==='price_verified'&&exact.live&&exact.price!=null
+        ?'Verified exact-variant price: '+inr(exact.price)+' at '+exact.store+'. '
+        :'Exact product page found at '+exact.store+', but its price is not verified. ')+
+        'Listing title: '+(exact.product_title||p.name)+'. Check final variant and price on the retailer page.';
       var bb=document.getElementById('buy-'+idx);
       if(bb){bb.href=exact.url;bb.innerHTML='🛒 View matching listing • '+esc(exact.store)}
     }else if(b){
       b.textContent='No exact product page verified yet. Open a retailer search link to check available listings.';
     }
     if(withPrice.length){
-      p.price=withPrice[0].price;
-      if(pe)pe.innerHTML='₹'+inr(withPrice[0].price)+' <span style="color:var(--green);font-size:9px;font-weight:800">LISTING PRICE</span>';
-    }else if(pe){pe.textContent='Price unavailable — check retailer listing';}
+      p.price=withPrice[0].price;p.price_store=withPrice[0].store;
+      if(pe)pe.innerHTML='₹'+inr(withPrice[0].price)+' <span style="color:var(--green);font-size:9px;font-weight:800">VERIFIED EXACT-VARIANT PRICE</span>';
+    }else{
+      p.price=null;p.price_store='';
+      if(pe)pe.textContent='Price unavailable — exact variant price not verified';
+    }
     if(MODAL_IDX===idx){
       document.getElementById('m-price').textContent=p.price!=null?'₹'+inr(p.price):'Price unavailable';
       document.getElementById('m-stores').innerHTML=renderStorePrices(p);
@@ -2040,16 +2064,24 @@ function drainLive(){
 }
 
 function bestDealBar(p){
-  var live=arr(p.live_prices).filter(function(s){return (s.match_type==='exact'||s.live)&&s.url}).sort(function(a,b){return (a.price==null?9e9:a.price)-(b.price==null?9e9:b.price)});
+  var live=arr(p.live_prices).filter(function(s){
+    return s.match_type==='exact'&&s.status==='price_verified'&&s.live===true&&
+      s.price!=null&&s.url&&s.product_title;
+  }).sort(function(a,b){return a.price-b.price});
   var bs=live.length?live[0]:null;
-  var html=bs?'<a class="buy-btn" target="_blank" rel="noopener noreferrer" href="'+bs.url+'">🛒 View matching listing — '+esc(bs.store)+(bs.price!=null?' • '+inr(bs.price):'')+'</a> ':'';
+  var html=bs?'<a class="buy-btn" target="_blank" rel="noopener noreferrer" href="'+bs.url+'">🛒 Verified exact-variant listing — '+esc(bs.store)+' • '+inr(bs.price)+'</a> ':'';
   return html+'<button class="shop-btn" onclick="shareToGroup()">👥 Share</button><button class="shop-btn" onclick="saveWish()">🔖 Wishlist</button>';
 }
 
 function renderStorePrices(p){
   var liveArr=arr(p.live_prices);
   var merged=liveArr.map(function(s){
-    return {store:s.store, price:s.price, url:s.url, live:!!s.live, status:s.status||"search_only", checked_at:s.checked_at||"", match_type:s.match_type||"search", product_title:s.product_title||"", sizes:arr(s.sizes)};
+    var verified=s.match_type==='exact'&&s.status==='price_verified'&&s.live===true&&
+      s.price!=null&&s.product_title;
+    return {store:s.store, price:verified?s.price:null, url:s.url, live:!!verified,
+      status:verified?'price_verified':(s.match_type==='exact'?'product_found_price_unavailable':'search_only'),
+      checked_at:s.checked_at||"", match_type:s.match_type||"search",
+      product_title:s.product_title||"", sizes:arr(s.sizes)};
   });
   merged.sort(function(a,b){
     if(a.live!==b.live)return a.live?-1:1;
@@ -2104,9 +2136,25 @@ function renderChart(pd){
     '<text x="'+(W-PAD)+'" y="'+(y(max)-6)+'" text-anchor="end" class="tick">'+inr(max)+'</text>'+
     '<text x="'+(W-PAD)+'" y="'+(y(min)+14)+'" class="tick">'+inr(min)+'</text></svg>';
 }
+function imageFallback(img){
+  if(!img)return;
+  img.onerror=null;img.removeAttribute('src');
+  img.parentNode.innerHTML='<div style="display:flex;align-items:center;justify-content:center;height:100%;min-height:150px;color:var(--dim);font-size:12px;text-align:center;padding:12px">Verified product photo unavailable</div>';
+}
+function setModalImage(url,alt){
+  var img=document.getElementById('m-img'),fallback=document.getElementById('m-img-fallback');
+  if(!img||!fallback)return;
+  img.onerror=function(){img.style.display='none';fallback.style.display='flex'};
+  img.alt=alt||'Product image';
+  if(url&&/^https?:\/\//i.test(url)){
+    fallback.style.display='none';img.style.display='block';img.src=url;
+  }else{
+    img.removeAttribute('src');img.style.display='none';fallback.style.display='flex';
+  }
+}
 function openModal(idx){
   var p=PSTORE[idx]||{};window._modalProduct=p;MODAL_IDX=idx;
-  document.getElementById('m-img').src=p.image_url||'';
+  setModalImage(p.image_url, p.name);
   document.getElementById('m-brand').textContent=String(p.brand||'').toUpperCase();
   document.getElementById('m-name').textContent=p.name||'';
   document.getElementById('m-price').textContent=p.price!=null?'₹'+inr(p.price):'Price unavailable';
@@ -2193,7 +2241,7 @@ function productCardHTML(p){
   var buyUrl=directUrl('flipkart.com',p.name);
   var buyLabel='🛒 Search on Flipkart';
   return '<div class="product-card">'+
-    '<div class="img-wrap" id="photo-'+idx+'" onclick="openModal('+idx+')">'+(p.image_url?'<img src="'+p.image_url+'" alt="'+esc(p.name)+'">':'<div style="display:flex;align-items:center;justify-content:center;height:100%;min-height:150px;color:var(--dim);font-size:12px;text-align:center;padding:12px">Verified product photo unavailable</div>')+'</div>'+
+    '<div class="img-wrap" id="photo-'+idx+'" onclick="openModal('+idx+')">'+(p.image_url?'<img src="'+esc(p.image_url)+'" alt="'+esc(p.name)+'" onerror="imageFallback(this)">':'<div style="display:flex;align-items:center;justify-content:center;height:100%;min-height:150px;color:var(--dim);font-size:12px;text-align:center;padding:12px">Verified product photo unavailable</div>')+'</div>'+
     '<div class="product-info">'+
       '<div style="display:flex;justify-content:space-between;align-items:center"><span class="brand" id="brand-'+idx+'">'+esc(p.brand)+'</span><span style="font-size:10px;color:var(--dim)">Retailer rating not verified</span></div>'+
       '<div class="name" onclick="openModal('+idx+')">'+esc(p.name)+'</div>'+
