@@ -19,9 +19,11 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 try:
     from openai import OpenAI
-    client = OpenAI(api_key=GROQ_API_KEY, base_url="https://api.groq.com/openai/v1")
+    # Keep the app importable for tests and local UI work without an API key.
+    client = OpenAI(api_key=GROQ_API_KEY, base_url="https://api.groq.com/openai/v1") if GROQ_API_KEY else None
 except ImportError:
-    OpenAI = None; client = None
+    OpenAI = None
+    client = None
 MODELS = ["openai/gpt-oss-20b"]
 VISION_MODEL = os.getenv("SHOPZEN_VISION_MODEL", "qwen/qwen3.8-27b")
 STORE_FILE = os.getenv(
