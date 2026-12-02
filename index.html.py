@@ -942,10 +942,12 @@ ABSOLUTE RULES:
 - Respect user preferences STRICTLY.
 - Never guess or invent a current price. Set price to null unless a reliable current retailer price is available.
 - Never invent ratings, review counts, retailer availability, or product specifications. Set rating to null when no verified rating source is available.
+- Product summaries, specifications, pros and cons are AI-generated guidance; tell users to confirm critical specifications on the manufacturer or retailer page.
+- Never fabricate customer reviews or a fake-review percentage. If no source reviews are supplied, say that review evidence is unavailable.
 INTENTS:
 1) "chat": {"intent":"chat","summary":"friendly answer"}
 2) "clarify": {"intent":"clarify","summary":"friendly question line","questions":[{"q":"...","options":["..."]}]}
-3) "search": {"intent":"search","summary":"2-sentence friendly highlight","products":[{"name":"real Indian model","brand":"b","price":null,"rating":4.5,"specs":{},"pros":["p1","p2"],"cons":["c1"],"ai_reason":"why it fits THIS user"}]}
+3) "search": {"intent":"search","summary":"2-sentence friendly highlight","products":[{"name":"real Indian model","brand":"b","price":null,"rating":null,"specs":{},"pros":["p1","p2"],"cons":["c1"],"ai_reason":"why it fits THIS user"}]}
 4) "decide": {"intent":"decide","summary":"verdict","winner":{...same as product...},"runner_up":""}
 5) "timing": {"intent":"timing","summary":"explain that verified price history is unavailable","timing":{"product":"m","verdict":"NOT ENOUGH VERIFIED DATA","reason":"why"}}
 6) "compare": {"intent":"compare","summary":"s","products":["A","B"],"comparison":[{"feature":"Price","values":["100","200"]}]}
@@ -2142,7 +2144,7 @@ function openWish(){
 function removeWish(name){apiFetch('/wishlist/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:UID,name:name})}).then(function(){openWish()})}
 
 function openShare(idx){
-  var text='🛍️ Try ShopZen AI — trusted real prices & one exact buy link!';
+  var text='🛍️ Try ShopZen AI — product discovery with retailer price checks.';
   if(idx!=null&&RSTORE[idx]&&RSTORE[idx].summary)text='🛍️ ShopZen AI says: '+RSTORE[idx].summary;
   var url=location.href.split('?')[0];var full=encodeURIComponent(text+' '+url);var eu=encodeURIComponent(url);
   var html='';
@@ -2225,7 +2227,7 @@ function renderResponse(data){
     }else{
       html+='<div class="products-grid">'+prods.map(productCardHTML).join('')+'</div>';
     }
-    html+='<div class="disclaimer">Prices appear only when ShopZen retrieves them from a retailer. Unverified product photos are not shown.</div>';
+    html+='<div class="disclaimer">Prices are shown only when verified from a matching retailer page. Product summaries and specifications are AI-generated guidance; confirm important details with the retailer or manufacturer.</div>';
   }
   if(data.intent==='decide'&&data.winner){
     html+='<div class="winner-card"><div class="winner-title">🏆 FINAL PICK — ONE DECISION</div>'+productCardHTML(data.winner)+
