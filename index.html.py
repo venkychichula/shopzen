@@ -7,7 +7,8 @@ from fastapi import FastAPI, Response, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import os, json, random, hashlib, hmac, uuid, time, re, socket, tempfile
-import urllib.parse, urllib.request, concurrent.futures, html
+import urllib.parse, urllib.request, concurrent.futures, html, base64
+from html.parser import HTMLParser
 from datetime import datetime, timedelta
 from collections import OrderedDict
 from dotenv import load_dotenv
@@ -358,45 +359,114 @@ def direct_url(store, name):
 # Discover retailer product URL
 # ---------------------------------------------------------
 
+
+class _SearchAnchorParser(HTMLParser):
+    """Parse result links regardless of href/class attribute order."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.results = []
+        self.current = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "a":
+            attrs = dict(attrs)
+            if attrs.get("href"):
+                self.current = {"url": attrs["href"], "title": ""}
+
+    def handle_data(self, data):
+        if self.current is not None:
+            self.current["title"] += data
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "a" and self.current is not None:
+            item = self.current
+            item["title"] = re.sub(r"\\s+", " ", item["title"]).strip()
+            if item["title"]:
+                self.results.append(item)
+            self.current = None
+
+
+def _unwrap_search_result_url(raw_url):
+    """Unwrap common DuckDuckGo and Bing organic-result redirects."""
+    raw_url = html.unescape(str(raw_url or "")).strip()
+    parsed = urllib.parse.urlparse(raw_url)
+    params = urllib.parse.parse_qs(parsed.query)
+    target = params.get("uddg", [""])[0] or params.get("url", [""])[0]
+    if not target and params.get("u"):
+        encoded = params["u"][0]
+        if encoded.startswith("a1"):
+            try:
+                payload = encoded[2:]
+                payload += "=" * (-len(payload) % 4)
+                decoded = base64.urlsafe_b64decode(payload).decode("utf-8", "ignore")
+                if decoded.startswith(("http://", "https://")):
+                    target = decoded
+            except Exception:
+                pass
+    if not target and raw_url.startswith("//duckduckgo.com/l/"):
+        target = urllib.parse.parse_qs(
+            urllib.parse.urlparse("https:" + raw_url).query
+        ).get("uddg", [""])[0]
+    return urllib.parse.unquote(html.unescape(target or raw_url))
+
+
+def _search_engine_results(query):
+    """Try independent HTML search providers and parse their organic links."""
+    providers = (
+        "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote_plus(query),
+        "https://www.bing.com/search?q=" + urllib.parse.quote_plus(query),
+    )
+    for search_url in providers:
+        try:
+            page = _http_get(search_url)
+            parser = _SearchAnchorParser()
+            parser.feed(page)
+            parsed = []
+            for item in parser.results:
+                target = _unwrap_search_result_url(item["url"])
+                if target.startswith(("http://", "https://")):
+                    parsed.append((target, item["title"]))
+            # Do not stop on a provider's navigation links alone.
+            if any(urllib.parse.urlparse(url).hostname not in (
+                "duckduckgo.com", "www.duckduckgo.com", "bing.com", "www.bing.com"
+            ) for url, _ in parsed):
+                return parsed
+        except Exception as exc:
+            print("SEARCH PROVIDER ERROR:", urllib.parse.urlparse(search_url).netloc, str(exc)[:120])
+    return []
+
+
 def _resolve_exact(domain, name):
-    """Find a relevant retailer product page by checking multiple search results."""
+    """Find an exact retailer PDP using resilient search-result parsing."""
+    store = next((k for k, v in STORE_DOMAINS.items() if v == domain), None)
+    if not store:
+        return None
     try:
-        q = urllib.parse.quote('site:' + domain + ' ' + name)
-        page = _http_get("https://html.duckduckgo.com/html/?q=" + q)
-        store = next((k for k, v in STORE_DOMAINS.items() if v == domain), None)
-        if not store:
-            return None
-        anchors = re.findall(
-            r'<a\b[^>]*class=["\'][^"\']*result__a[^"\']*["\'][^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',
-            page, re.I | re.S
-        )
+        results = _search_engine_results("site:" + domain + " " + name)
         candidates = []
-        for raw_url, raw_title in anchors[:12]:
-            parsed = urllib.parse.urlparse(html.unescape(raw_url))
-            target = urllib.parse.parse_qs(parsed.query).get("uddg", [""])[0] or raw_url
-            if target.startswith("//duckduckgo.com/l/"):
-                target = urllib.parse.parse_qs(urllib.parse.urlparse("https:" + target).query).get("uddg", [""])[0]
-            target = urllib.parse.unquote(html.unescape(target))
+        for target, result_title in results[:30]:
             if not _is_allowed_retailer_url(store, target):
                 continue
             path = urllib.parse.urlparse(target).path.lower()
-            if not path or any(x in path for x in ("/search", "/category", "/collections", "/sale", "/help")):
+            if not path or any(x in path for x in (
+                "/search", "/category", "/collections", "/sale", "/help"
+            )):
                 continue
-            result_title = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw_title))).strip()
-            score = max(_match_confidence(name, result_title), _match_confidence(name, path.replace("/", " ")))
+            score = max(
+                _match_confidence(name, result_title),
+                _match_confidence(name, path.replace("/", " "))
+            )
             if score >= 0.35:
                 candidates.append((score, target, result_title))
         candidates.sort(key=lambda x: x[0], reverse=True)
-        for score, target, result_title in candidates[:5]:
+        for score, target, result_title in candidates[:8]:
             details = _fetch_product_metadata(target)
             actual_title = details.get("title") or result_title
             if _retailer_match_confidence(name, actual_title) >= 0.65:
-                # Reuse the metadata already fetched for this product page.
                 return {"url": target, "details": details, "result_title": result_title}
-        return None
     except Exception as exc:
         print("RETAILER SEARCH ERROR:", domain, str(exc)[:160])
-        return None
+    return None
 
 
 def _fetch_product_metadata(url):
@@ -634,25 +704,12 @@ def _fashion_candidate_matches(query, title):
 def _discover_fashion_listing(store, query):
     domain = STORE_DOMAINS[store]
     try:
-        search = urllib.parse.quote('site:' + domain + ' ' + query)
-        page = _http_get("https://html.duckduckgo.com/html/?q=" + search)
-        # Parse retailer-owned result URLs and visible result titles.
-        anchors = re.findall(
-            r'<a[^>]+class=["\'][^"\']*result__a[^"\']*["\'][^>]+href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',
-            page, re.I | re.S
-        )
-        for raw_url, raw_title in anchors[:8]:
-            title = re.sub(r"<[^>]+>", " ", raw_title)
-            title = re.sub(r"\s+", " ", html.unescape(title)).strip()
-            target = urllib.parse.unquote(raw_url)
-            if "uddg=" in target:
-                target = urllib.parse.parse_qs(urllib.parse.urlparse(target).query).get("uddg", [""])[0]
-            elif target.startswith("//duckduckgo.com/l/"):
-                target = urllib.parse.parse_qs(urllib.parse.urlparse("https:" + target).query).get("uddg", [""])[0]
+        results = _search_engine_results("site:" + domain + " " + query)
+        for target, title in results[:20]:
             if not _is_allowed_retailer_url(store, target):
                 continue
             path = urllib.parse.urlparse(target).path.lower()
-            if any(x in path for x in ("/search", "/category", "/collections", "/sale")):
+            if not path or any(x in path for x in ("/search", "/category", "/collections", "/sale")):
                 continue
             if len(path.strip("/").split("/")) < 2:
                 continue
@@ -662,16 +719,14 @@ def _discover_fashion_listing(store, query):
             details = _fetch_product_metadata(target)
             actual_title = details.get("title") or title
             matched_page, page_score = _fashion_candidate_matches(query, actual_title)
-            # A loose fashion keyword overlap is useful for discovery, but not
-            # sufficient to label a listing exact or publish its price.
             if not matched_page or page_score < 0.65:
                 continue
             details["title"] = actual_title
             details["url"] = target
             details["confidence"] = round(min(score, page_score), 2)
             return details
-    except Exception as e:
-        print("FASHION LISTING ERROR:", store, str(e)[:160])
+    except Exception as exc:
+        print("FASHION LISTING ERROR:", store, str(exc)[:160])
     return None
 
 
