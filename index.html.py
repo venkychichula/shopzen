@@ -1800,7 +1800,7 @@ button.send:disabled{opacity:.5;cursor:not-allowed}
 <div id="auth-overlay" class="overlay"><div class="modal small">
 <div class="auth-logo-wrap"><svg width="58" height="58"><use href="#logo"/></svg><div class="auth-name">ShopZen AI</div><div class="hero-cap grad">Your Intent. Our Intelligence.</div></div>
 <div class="auth-tabs"><button id="tab-login" class="active" onclick="setAuthMode('login')">Login</button><button id="tab-signup" onclick="setAuthMode('signup')">Sign Up</button></div>
-<input id="auth-name" class="auth-input" placeholder="Your name"><input id="auth-pass" class="auth-input" type="password" placeholder="Password">
+<input id="auth-name" class="auth-input" placeholder="Your name" maxlength="80" autocomplete="username"><input id="auth-pass" class="auth-input" type="password" placeholder="Password (8+ characters for new accounts)" maxlength="256" autocomplete="current-password">
 <div id="auth-err" class="auth-err"></div>
 <button class="new-chat-btn auth-btn" onclick="doAuth()">Continue →</button>
 <button class="guest-btn" onclick="doGuest()">👋 Continue as Guest</button>
