@@ -442,6 +442,79 @@ def _fetch_product_metadata(url):
             except Exception:
                 continue
 
+        # Many modern retailer PDPs keep the live offer inside hydration
+        # JSON (Next.js / React state) rather than JSON-LD. Read only product-
+        # shaped objects that carry their own title and price fields.
+        price_keys = (
+            "price", "saleprice", "sellingprice", "finalprice",
+            "discountedprice", "offerprice", "currentprice"
+        )
+        title_keys = ("name", "title", "productname", "producttitle")
+
+        def walk_embedded(node):
+            if isinstance(node, list):
+                for child in node:
+                    walk_embedded(child)
+                return
+            if not isinstance(node, dict):
+                return
+
+            product_title = next(
+                (str(node.get(k)).strip() for k in title_keys
+                 if isinstance(node.get(k), (str, int, float)) and str(node.get(k)).strip()),
+                ""
+            )
+            if product_title:
+                for key, raw_value in node.items():
+                    if str(key).lower() not in price_keys or raw_value is None:
+                        continue
+                    currency = (
+                        node.get("priceCurrency") or node.get("currency")
+                        or node.get("currencyCode") or node.get("price_currency") or ""
+                    )
+                    if isinstance(raw_value, dict):
+                        currency = (
+                            raw_value.get("currency") or raw_value.get("currencyCode")
+                            or raw_value.get("priceCurrency") or currency
+                        )
+                        raw_value = (
+                            raw_value.get("amount") or raw_value.get("value")
+                            or raw_value.get("price")
+                        )
+                    if raw_value is not None:
+                        candidates.append((str(raw_value), str(currency)))
+
+            for child in node.values():
+                if isinstance(child, (dict, list)):
+                    walk_embedded(child)
+
+        for attrs, block in re.findall(
+            r"""<script\\b([^>]*)>(.*?)</script>""", page, re.I | re.S
+        ):
+            if len(block) > 2_000_000:
+                continue
+            attr_text = attrs.lower()
+            if "application/ld+json" in attr_text:
+                continue
+            if not any(token in attr_text for token in (
+                "application/json", "__next_data__", "initial-state",
+                "initial_state", "product-data", "product_data", "pdp-state"
+            )):
+                continue
+            try:
+                raw_json = block.strip()
+                if not raw_json.startswith(("{", "[")):
+                    start = min(
+                        (pos for pos in (raw_json.find("{"), raw_json.find("[")) if pos >= 0),
+                        default=-1
+                    )
+                    if start < 0:
+                        continue
+                    raw_json = raw_json[start:]
+                walk_embedded(json.loads(raw_json))
+            except Exception:
+                continue
+
         title, image_url, brand = title_box[0], image_box[0], brand_box[0]
         host = (urllib.parse.urlparse(url).hostname or "").lower()
         indian_host = any(host == d or host.endswith("." + d) for d in (
