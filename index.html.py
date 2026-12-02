@@ -488,6 +488,12 @@ def _fetch_product_metadata(url):
         return {"title": "", "image_url": "", "brand": "", "price": None}
 
 
+def _price_from_page(url):
+    """Return a verified INR price from a retailer product page, if exposed."""
+    details = _fetch_product_metadata(url)
+    return details.get("price")
+
+
 def _fashion_candidate_matches(query, title):
     q = _product_tokens(query)
     t = _product_tokens(title)
