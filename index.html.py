@@ -706,20 +706,23 @@ def _store_result(
         valid_price = False
     trusted_exact = (
         match_type == "exact" and confidence >= 0.65 and title_score >= 0.65
-        and _is_allowed_retailer_url(store, url) and valid_price
+        and _is_allowed_retailer_url(store, url)
     )
-    if trusted_exact:
-        price = int(numeric_price) if numeric_price.is_integer() else round(numeric_price, 2)
-    else:
+    verified_price = trusted_exact and live and valid_price
+    if not trusted_exact:
         live = False
         price = None
         if match_type == "exact":
             match_type = "likely" if _is_allowed_retailer_url(store, url) else "search"
-
-    if live and price is not None and trusted_exact:
-        price_status = "live"
+    elif verified_price:
+        price = int(numeric_price) if numeric_price.is_integer() else round(numeric_price, 2)
     else:
         live = False
+        price = None
+
+    if verified_price:
+        price_status = "live"
+    else:
         price_status = "unavailable"
 
     return {
