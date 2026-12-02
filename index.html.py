@@ -42,12 +42,19 @@ def load_store():
     global USERS, FEEDBACK, SEARCH_HISTORY, CONVERSATIONS, ROOMS, WISHLISTS, PRICE_OBSERVATIONS
     try:
         if os.path.exists(STORE_FILE):
-            with open(STORE_FILE, encoding="utf-8") as f: d = json.load(f)
-            USERS = d.get("users", {}); FEEDBACK = d.get("feedback", [])
-            SEARCH_HISTORY = d.get("search_history", {}); CONVERSATIONS = d.get("conversations", {})
-            ROOMS = d.get("rooms", {}); WISHLISTS = d.get("wishlists", {})
-            PRICE_OBSERVATIONS = d.get("price_observations", {})
-    except Exception: pass
+            with open(STORE_FILE, encoding="utf-8") as f:
+                d = json.load(f)
+            if not isinstance(d, dict):
+                raise ValueError("Stored data must be a JSON object")
+            USERS = d.get("users", {}) if isinstance(d.get("users", {}), dict) else {}
+            FEEDBACK = d.get("feedback", []) if isinstance(d.get("feedback", []), list) else []
+            SEARCH_HISTORY = d.get("search_history", {}) if isinstance(d.get("search_history", {}), dict) else {}
+            CONVERSATIONS = d.get("conversations", {}) if isinstance(d.get("conversations", {}), dict) else {}
+            ROOMS = d.get("rooms", {}) if isinstance(d.get("rooms", {}), dict) else {}
+            WISHLISTS = d.get("wishlists", {}) if isinstance(d.get("wishlists", {}), dict) else {}
+            PRICE_OBSERVATIONS = d.get("price_observations", {}) if isinstance(d.get("price_observations", {}), dict) else {}
+    except Exception as exc:
+        print("STORE LOAD ERROR:", str(exc)[:160])
 
 def save_store():
     """Write the JSON store atomically so an interrupted write cannot corrupt user data."""
