@@ -2,6 +2,7 @@ import importlib.util
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 import uuid
 from pathlib import Path
 
@@ -30,6 +31,7 @@ class ShopZenAPISmokeTests(unittest.TestCase):
         self.assertEqual(health.status_code, 200)
         self.assertEqual(health.json()["ok"], True)
         self.assertEqual(health.json()["service"], "ShopZen AI")
+        self.assertIn("ai_configured", health.json())
 
         home = self.client.get("/")
         self.assertEqual(home.status_code, 200)
@@ -143,6 +145,33 @@ class ShopZenAPISmokeTests(unittest.TestCase):
         # Retailer lookup validates input but does not make external retailer calls.
         missing_name = self.client.get("/liveprices", headers=headers)
         self.assertEqual(missing_name.status_code, 400)
+
+    def test_greeting_works_even_when_groq_is_unavailable(self):
+        username = "hello-" + uuid.uuid4().hex[:10]
+        token = shopzen.make_token(username)
+        headers = {"Authorization": "Bearer " + token}
+        with patch.object(shopzen, "client", None):
+            response = self.client.post(
+                "/chat", headers=headers,
+                json={"message": "Hi", "user_id": username},
+            )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["intent"], "chat")
+        self.assertIn("ShopZen AI", data["summary"])
+        self.assertIn("What are you looking for", data["summary"])
+
+    def test_non_greeting_explains_missing_ai_configuration(self):
+        username = "noai-" + uuid.uuid4().hex[:10]
+        token = shopzen.make_token(username)
+        headers = {"Authorization": "Bearer " + token}
+        with patch.object(shopzen, "client", None):
+            response = self.client.post(
+                "/chat", headers=headers,
+                json={"message": "Explain laptop processors", "user_id": username},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("GROQ_API_KEY", response.json()["summary"])
 
     def test_wrong_user_id_cannot_access_another_account(self):
         token = shopzen.make_token("smoke-owner")
