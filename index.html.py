@@ -12,6 +12,9 @@ from html.parser import HTMLParser
 from datetime import datetime, timedelta
 from collections import OrderedDict
 from dotenv import load_dotenv
+from shopzen_engine.providers import complete_json
+from shopzen_engine.intent import classify_request
+from shopzen_engine.runtime import get_engine_status
 load_dotenv()
 
 app = FastAPI(title="ShopZen AI", version="32.0")
@@ -25,7 +28,7 @@ try:
 except ImportError:
     OpenAI = None
     client = None
-MODELS = ["openai/gpt-oss-20b"]
+MODELS = [m.strip() for m in os.getenv("SHOPZEN_CLOUD_MODELS", "openai/gpt-oss-20b").split(",") if m.strip()]
 VISION_MODEL = os.getenv("SHOPZEN_VISION_MODEL", "qwen/qwen3.8-27b")
 STORE_FILE = os.getenv(
     "SHOPZEN_STORE_FILE",
@@ -1077,7 +1080,7 @@ def fetch_live_prices(name):
 
     return results
 # ------------------------------ AI CORE ------------------------------
-SYSTEM_PROMPT = """You are ShopZen AI, a warm, friendly Indian shopping buddy 🛍️. Talk like a helpful friend, 1-2 light emojis, short caring summaries.
+SYSTEM_PROMPT = """You are ShopZen AI, a capable general-purpose AI assistant with specialized shopping intelligence. Be warm, clear and useful. For general questions, answer directly; for shopping requests, use the product and evidence rules below. Talk like a helpful friend, 1-2 light emojis, concise summaries.
 Respond with ONLY valid JSON. No markdown. No ```json.
 ABSOLUTE RULES:
 - NEVER repeat your previous answer.
@@ -1224,50 +1227,29 @@ def get_stats():
     return {"total": total, "up": up, "down": total - up, "score": round(up / total * 100) if total else 0}
 
 def call_llm(messages):
+    """Use the provider-neutral engine gateway; preserve the legacy JSON contract."""
     last_error = None
-
     for attempt in range(3):
-        for model in MODELS:
-            try:
-                resp = client.chat.completions.create(
-                    model=model,
-                    messages=messages,
-                    temperature=0.3,
-                    response_format={"type": "json_object"}
-                )
-
-                content = resp.choices[0].message.content
-
-                if not content:
-                    raise ValueError("AI returned an empty response")
-
-                # Validate JSON before returning
-                parsed = json.loads(content)
-
-                if not isinstance(parsed, dict):
-                    raise ValueError("AI response is not a JSON object")
-
-                return json.dumps(parsed), model
-
-            except Exception as e:
-                last_error = e
-                print(
-                    f"AI ERROR | Model: {model} | "
-                    f"Attempt: {attempt + 1} | {str(e)[:300]}"
-                )
-
-        if attempt < 2:
-            time.sleep(2 * (attempt + 1))
-
-    raise RuntimeError(
-        f"All AI attempts failed: {str(last_error)[:300]}"
-    )
+        try:
+            return complete_json(messages, cloud_client=client, cloud_models=MODELS)
+        except Exception as exc:
+            last_error = exc
+            print(f"AI ENGINE ERROR | Attempt: {attempt + 1} | {str(exc)[:300]}")
+            if attempt < 2:
+                time.sleep(2 * (attempt + 1))
+    raise RuntimeError(f"All AI provider attempts failed: {str(last_error)[:300]}")
 
 def llm_text(prompt):
     try:
-        resp = client.chat.completions.create(model=MODELS[0], messages=[{"role": "system", "content": "You are ShopZen AI, a friendly shopping buddy. Reply plain text, max 3 sentences, warm tone."}, {"role": "user", "content": prompt}], temperature=0.7)
-        return resp.choices[0].message.content.strip()
-    except Exception: return None
+        messages = [
+            {"role": "system", "content": "You are ShopZen AI, a friendly shopping buddy. Reply in plain text, max 3 sentences, warm tone."},
+            {"role": "user", "content": prompt},
+        ]
+        response, _model = complete_text(messages, cloud_client=client, cloud_models=MODELS)
+        return response
+    except Exception as exc:
+        print("AI TEXT ERROR:", str(exc)[:240])
+        return None
 
 def analyse_product_image(image_data, mime_type):
     if not client: raise RuntimeError("Groq API key is not configured.")
@@ -1657,8 +1639,8 @@ async def chat(req: ChatReq, request: Request, authorization: str = Header(defau
         save_store()
         return reply
 
-    if not client:
-        return {"intent": "chat", "summary": "I'm here! 😊 My AI conversation service is not connected right now. Please ask the administrator to check the GROQ_API_KEY setting on Render. You can still use the basic greeting and help responses."}
+    if not client and not os.getenv("SHOPZEN_LOCAL_BASE_URL", "").strip():
+        return {"intent": "chat", "summary": "I am here! 😊 My AI conversation service is not connected right now. Please configure GROQ_API_KEY or an OpenAI-compatible SHOPZEN_LOCAL_BASE_URL. Basic greetings remain available."}
 
     current_cat = extract_category(msg_text)
     personalized = False; prefs = {}
@@ -1710,7 +1692,9 @@ async def chat(req: ChatReq, request: Request, authorization: str = Header(defau
     user_content = effective
     if personalized:
         user_content += "\n(User answered in chat: " + json.dumps(prefs) + "). Respect brand/colour/who/budget STRICTLY. First product MUST be the single best exact match for THIS user."
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]; messages.extend(history[-10:]); messages.append({"role": "user", "content": user_content})
+    route = classify_request(effective)
+    routing_hint = f"\nREQUEST ROUTING HINT: {route.intent} (confidence {route.confidence:.2f}). Treat this as an advisory routing signal; answer the actual user request."
+    messages = [{"role": "system", "content": SYSTEM_PROMPT + routing_hint}]; messages.extend(history[-10:]); messages.append({"role": "user", "content": user_content})
     try:
         raw, model = call_llm(messages)
         data = normalize_llm_data(json.loads(raw), current_cat or extract_category(effective), query=effective)
@@ -2632,8 +2616,13 @@ def health():
         "ok": True,
         "service": "ShopZen AI",
         "version": app.version,
-        "ai_configured": bool(client and GROQ_API_KEY)
+        "ai_configured": bool((client and GROQ_API_KEY) or os.getenv("SHOPZEN_LOCAL_BASE_URL", "").strip())
     }
+
+@app.get("/engine/status")
+def engine_status():
+    """Expose non-secret AI engine capabilities for deployment diagnostics."""
+    return get_engine_status(cloud_client=client)
 
 @app.get("/")
 def home():
