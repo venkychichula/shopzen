@@ -1626,7 +1626,39 @@ async def chat(req: ChatReq, request: Request, authorization: str = Header(defau
     msg_text = (req.message or "").strip()[:1200]
     if not msg_text: return {"intent": "chat", "summary": "Tell me what you'd like to shop for! 😊"}
     CHAT_COUNT += 1
-    if not client: return {"intent": "chat", "summary": "Groq API key missing."}
+
+    # Greetings and simple social messages should never depend on a retailer
+    # search or an LLM round-trip. This also keeps the chat welcoming when
+    # the optional Groq integration is temporarily unavailable.
+    normalized_message = re.sub(r"[^a-z0-9 ]+", "", msg_text.lower()).strip()
+    greeting_replies = {
+        "hi": "Hey! 👋 I'm ShopZen AI. I can help you find products, compare options, check retailer prices, or just answer shopping questions. What are you looking for today?",
+        "hello": "Hello! 😊 Welcome to ShopZen. Tell me what you're shopping for, or ask me anything about choosing a product.",
+        "hey": "Hey there! 👋 What can I help you with today?",
+        "hii": "Hii! 😊 I'm here to help. Want to explore products, compare choices, or just chat?",
+        "hiii": "Hiii! 😊 What are we looking for today?",
+        "good morning": "Good morning! ☀️ Ready when you are. What can I help you with?",
+        "good afternoon": "Good afternoon! 😊 What can I help you with today?",
+        "good evening": "Good evening! 🌙 What are you shopping for today?",
+        "thanks": "You're welcome! 😊 Anything else I can help you with?",
+        "thank you": "You're very welcome! 💜 Let me know whenever you need a hand.",
+        "how are you": "I'm doing great and ready to help! 😊 How can I make your shopping easier today?",
+        "who are you": "I'm ShopZen AI, your shopping assistant. I help discover products, compare options, and check prices from supported retailers."
+    }
+    if normalized_message in greeting_replies:
+        reply = {"intent": "chat", "summary": greeting_replies[normalized_message]}
+        history = HISTORY.setdefault(uid, [])
+        history.append({"role": "user", "content": msg_text})
+        history.append({"role": "assistant", "content": reply["summary"]})
+        if len(history) > 24: del history[:-24]
+        conv = CONVERSATIONS.setdefault(uid, [])
+        conv.extend([{"role": "user", "text": msg_text}, {"role": "agent", "data": reply}])
+        if len(conv) > 40: del conv[:-40]
+        save_store()
+        return reply
+
+    if not client:
+        return {"intent": "chat", "summary": "I'm here! 😊 My AI conversation service is not connected right now. Please ask the administrator to check the GROQ_API_KEY setting on Render. You can still use the basic greeting and help responses."}
 
     current_cat = extract_category(msg_text)
     personalized = False; prefs = {}
@@ -2596,7 +2628,12 @@ if(UID&&TOKEN){enterApp()}else{document.getElementById('auth-overlay').classList
 @app.get("/health")
 def health():
     """Lightweight liveness endpoint for Render and deployment smoke checks."""
-    return {"ok": True, "service": "ShopZen AI", "version": app.version}
+    return {
+        "ok": True,
+        "service": "ShopZen AI",
+        "version": app.version,
+        "ai_configured": bool(client and GROQ_API_KEY)
+    }
 
 @app.get("/")
 def home():
