@@ -12,10 +12,12 @@ class EngineIntentTests(unittest.TestCase):
         self.assertEqual(classify_request("Hi!").intent, "greeting")
     def test_comparison_is_classified(self):
         self.assertEqual(classify_request("Compare iPhone and Samsung").intent, "product_comparison")
+    def test_price_question_is_classified(self):
+        self.assertEqual(classify_request("What is the current price of this laptop?").intent, "price_research")
     def test_general_question_is_not_forced_into_shopping(self):
         self.assertEqual(classify_request("Explain how neural networks work").intent, "general_conversation")
     def test_plan_verifies_before_ranking(self):
-        plan = create_plan("Find me a laptop under 70000")
+        plan = create_plan("Find me a laptop for college")
         self.assertEqual(plan.intent, "shopping_discovery")
         self.assertLess(plan.steps.index("verify_sources"), plan.steps.index("rank_options"))
 
