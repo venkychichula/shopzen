@@ -103,3 +103,16 @@ GitHub Actions runs these checks on pushes and pull requests to `main`.
 - Some product pages render price only in browser-side JavaScript or require an authenticated session.
 - Price history builds over time from repeated verified checks; it is not retroactively reconstructed.
 - Do not treat a retailer search link as a verified product page or price quote.
+
+
+## Modular AI engine (initial release)
+
+The first modular AI engine foundation lives in `shopzen_engine/`. It adds deterministic request classification, task-plan primitives, a cloud/local OpenAI-compatible model gateway, an autonomy permission policy, and non-secret diagnostics at `/engine/status`.
+
+- Existing Groq remains the default cloud provider.
+- Optional local inference is enabled only by setting `SHOPZEN_LOCAL_BASE_URL` (for example, an Ollama OpenAI-compatible endpoint). Render will not attempt localhost unless explicitly configured.
+- Configure `SHOPZEN_LOCAL_MODEL` (default `qwen3:4b-instruct`), `SHOPZEN_LOCAL_API_KEY` (default `ollama`), and `SHOPZEN_LOCAL_TIMEOUT` (default 20 seconds) when using a local endpoint.
+- `SHOPZEN_CLOUD_MODELS` can override the comma-separated cloud model fallback list.
+- `SHOPZEN_AGENT_AUTONOMY` accepts `assisted`, `controlled`, or `autonomous`. Autonomous execution is limited by policy: purchases, payments, account changes and destructive/consequential actions require explicit approval.
+
+See [docs/AI_ENGINE_BLUEPRINT.md](docs/AI_ENGINE_BLUEPRINT.md) for the staged architecture and acceptance criteria. This initial release does not yet execute autonomous agents or add vector storage; those are later phases.
