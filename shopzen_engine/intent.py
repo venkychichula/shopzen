@@ -19,7 +19,7 @@ def classify_request(message: str) -> IntentResult:
         return IntentResult("greeting", 1.0, {}, "exact greeting match")
     if re.search(r"\b(compare|comparison|versus|vs)\b", text):
         return IntentResult("product_comparison", 0.96, {}, "comparison phrase")
-    if re.search(r"\b(price|cost|cheapest|discount|deal|under|below)\b", text):
+    if re.search(r"\b(price|cost|cheapest|discount|deal)\b", text):
         return IntentResult("price_research", 0.88, {}, "price-related phrase")
     if re.search(r"\b(review|reviews|pros and cons|reliable|trustworthy)\b", text):
         return IntentResult("review_research", 0.86, {}, "review-related phrase")
