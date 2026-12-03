@@ -33,6 +33,12 @@ class ShopZenAPISmokeTests(unittest.TestCase):
         self.assertEqual(health.json()["service"], "ShopZen AI")
         self.assertIn("ai_configured", health.json())
 
+        engine = self.client.get("/engine/status")
+        self.assertEqual(engine.status_code, 200)
+        self.assertEqual(engine.json()["architecture"], "hybrid")
+        self.assertTrue(engine.json()["safety"]["consequential_actions_require_approval"])
+        self.assertNotIn("GROQ_API_KEY", str(engine.json()))
+
         home = self.client.get("/")
         self.assertEqual(home.status_code, 200)
         self.assertIn("text/html", home.headers.get("content-type", ""))
