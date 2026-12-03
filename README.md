@@ -12,6 +12,17 @@ ShopZen is an AI-assisted shopping discovery app built with **FastAPI, Python, a
 - Daily price observations collected only from verified retailer prices
 - Login, wishlist, conversation history, image search and group shopping features
 
+## Reliability and upstream safety
+
+- Retailer/search HTTP responses are limited to 8 MB and cross-domain redirects are rejected.
+- Live retailer result caching is bounded to 200 product queries per process.
+- Fashion price confidence is calculated from the verified retailer product-page title rather than a shortened search snippet.
+- Regression tests cover upstream redirect handling, response-size limits, bounded caching, and exact fashion product-page matching.
+
+## Live price availability
+
+Retailer pages may block automated requests, require JavaScript, or omit structured price metadata. In those cases ShopZen returns an unavailable price and a retailer-owned search link. This is intentional: a missing price is preferable to an invented or mismatched price. Official retailer API integrations require valid credentials, supported API scopes, and compliance with each retailer's terms.
+
 ## Account and security basics
 
 - New accounts require a password of at least 8 characters (maximum 256).
