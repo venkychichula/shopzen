@@ -37,7 +37,14 @@ SESSION_TTL = 60 * 60 * 24 * 7
 CHAT_COUNT = 0
 CACHE = OrderedDict(); CACHE_MAX = 100
 LIVE_CACHE = {}
+LIVE_CACHE_MAX = 200
 PRICE_OBSERVATIONS = {}
+
+def _cache_live_results(key, results):
+    """Store bounded retailer results so arbitrary searches cannot grow RAM forever."""
+    LIVE_CACHE[key] = {"ts": time.time(), "results": results}
+    while len(LIVE_CACHE) > LIVE_CACHE_MAX:
+        LIVE_CACHE.pop(next(iter(LIVE_CACHE)), None)
 
 def load_store():
     global USERS, FEEDBACK, SEARCH_HISTORY, CONVERSATIONS, ROOMS, WISHLISTS, PRICE_OBSERVATIONS
@@ -136,6 +143,11 @@ STORE_DOMAINS = {
 # ---------------------------------------------------------
 
 def _http_get(url):
+    """Fetch a bounded HTML response and reject unsafe cross-domain redirects."""
+    parsed = urllib.parse.urlparse(str(url or ""))
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("Only valid HTTP(S) URLs are allowed")
+
     req = urllib.request.Request(
         url,
         headers={
@@ -149,8 +161,22 @@ def _http_get(url):
             "Cache-Control": "no-cache"
         }
     )
+    requested_host = parsed.hostname.lower().rstrip(".")
     with urllib.request.urlopen(req, timeout=12) as response:
-        return response.read().decode("utf-8", "ignore")
+        final = urllib.parse.urlparse(response.geturl())
+        final_host = (final.hostname or "").lower().rstrip(".")
+        same_site_host = (
+            final_host == requested_host
+            or final_host.endswith("." + requested_host)
+            or requested_host.endswith("." + final_host)
+        )
+        if final.scheme not in ("http", "https") or not same_site_host:
+            raise ValueError("Retailer/search request redirected to an unrelated host")
+        body = response.read(8 * 1024 * 1024 + 1)
+        if len(body) > 8 * 1024 * 1024:
+            raise ValueError("Upstream page exceeded the 8 MB response limit")
+        charset = response.headers.get_content_charset() or "utf-8"
+        return body.decode(charset, "replace")
 
 
 # ---------------------------------------------------------
@@ -726,7 +752,9 @@ def _discover_fashion_listing(store, query):
                 continue
             details["title"] = actual_title
             details["url"] = target
-            details["confidence"] = round(min(score, page_score), 2)
+            # The retailer PDP title is stronger evidence than a shortened
+            # search-engine snippet. Score the verified page title, not both.
+            details["confidence"] = round(page_score, 2)
             return details
     except Exception as exc:
         print("FASHION LISTING ERROR:", store, str(exc)[:160])
